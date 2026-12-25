@@ -35,6 +35,11 @@ var TextRules = []Rule{
 		"Someone pasted a command into the Run box (Win+R) or the File Explorer address bar that fetches or hides things. Real websites never ask you to do that: scam pages do (the trick is called ClickFix).",
 		advPw, lolTool).and(lolArgs).only(KindRunMRU),
 
+	tx("RUN-ODDTOOL", 45, "T1204.004",
+		"An unusual Windows tool was started from the Run box",
+		"The Run box (Win+R) was used to start a Windows tool that people almost never launch by hand. Scam pages ask visitors to do exactly that. If you typed it yourself to try something, no worries.",
+		advScam, `^\s*["']?(mshta|regsvr32|certutil|bitsadmin|wscript|cscript|finger|conhost|msiexec|forfiles)(\.exe)?["']?\s+\S`).only(KindRunMRU),
+
 	tx("CLIP-CMD", 64, "T1204.004",
 		"Careful with what you just copied",
 		"The text now in your clipboard is a command that can download or hide things on your PC.",

@@ -231,9 +231,7 @@ func Install(cfg core.Config, report Progress) error {
 		set(5, OK, "")
 	}
 	if firstErr == nil {
-		StartAgent()
-		go func() {
-			time.Sleep(2500 * time.Millisecond)
+		func() {
 			_ = core.AppendAlert(core.AlertsFile(), &rules.Alert{
 				ID: fmt.Sprint(time.Now().UnixMilli()), Time: time.Now(), RuleID: "WELCOME", Score: 30, Level: 1,
 				Title:   core.CatName + " reporting for duty!",
@@ -242,6 +240,7 @@ func Install(cfg core.Config, report Progress) error {
 				Source:  core.Name,
 			})
 		}()
+		StartAgent()
 	}
 	return firstErr
 }

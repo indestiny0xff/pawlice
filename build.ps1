@@ -14,7 +14,7 @@ if ($Icon) {
     Copy-Item assets\preview\icon.png assets\icon.png -Force
     go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon assets\icon.png --manifest none `
         --product-name Pawlice --file-description "Pawlice - police cat security" `
-        --product-version 0.1.0 --file-version 0.1.0 --copyright Pawlice
+        --product-version 0.2.0 --file-version 0.2.0 --copyright Pawlice
 }
 
 # -H windowsgui: no console window.  -s -w: smaller file.  -trimpath: no local folder names inside the exe.

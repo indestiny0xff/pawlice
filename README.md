@@ -28,6 +28,28 @@ the clock; the Windows settings changed by setup are put back.
 
 Try it without installing: `pawlice.exe demo` shows the four moods.
 
+### If Windows Defender removes it
+
+Pawlice is new and not code-signed yet. Windows Defender can mistake it for a threat (it shows a name like
+`Trojan:Win32/Wacatac.B!ml`, where `!ml` means "an automatic guess") and delete it, sometimes hours after the
+install. Until the program is signed, tell Defender to leave Pawlice's folder alone **before** installing:
+
+1. Open **Windows Security** (Start menu, type "Windows Security").
+2. Go to **Virus & threat protection**, then **Manage settings**.
+3. Scroll down to **Exclusions** and click **Add or remove exclusions**.
+4. Click **Add an exclusion**, choose **Folder**, and enter `C:\Program Files\Pawlice`.
+
+Or, in a PowerShell window opened as administrator:
+
+```powershell
+Add-MpPreference -ExclusionPath "C:\Program Files\Pawlice"
+```
+
+Then install Pawlice. If Defender already removed it, add the exclusion and install again.
+
+An exclusion means Defender no longer checks that one folder, so only add it for a copy of Pawlice you
+downloaded from this page or built yourself. To undo it, remove the folder from the same Exclusions list.
+
 ## What he detects
 
 About 130 detections, each with a 0-100 score and a MITRE ATT&CK technique:
@@ -65,5 +87,5 @@ build\pawlice.exe render out    # draw the cat and sample alerts to PNG files
 
 - It warns, and fixes only when you say Yes. It is not an antivirus and does not replace one.
 - Detection happens after the fact (seconds), from logs: a fast command may have finished before you answer.
-- The exe is not code-signed, so SmartScreen will warn on first run, and some antivirus products may be
-  suspicious of a program that installs a service and reads the clipboard.
+- The exe is not code-signed, so SmartScreen will warn on first run, and Windows Defender may remove it (see
+  "If Windows Defender removes it" above).

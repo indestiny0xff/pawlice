@@ -117,7 +117,9 @@ func CanRead(c Channel) error {
 }
 
 func subscribeOnce(c Channel, stop <-chan struct{}, emit func(*rules.Event)) error {
-	sig, err := windows.CreateEvent(nil, 1, 0, nil)
+	// The event must start signalled: Windows only signals it again after we have
+	// drained the subscription once with EvtNext.
+	sig, err := windows.CreateEvent(nil, 1, 1, nil)
 	if err != nil {
 		return err
 	}

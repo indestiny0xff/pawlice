@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"pawlice/rules"
 )
@@ -20,7 +21,7 @@ const (
 	CatName     = "Officer Whiskers"
 	ServiceName = "Pawlice"
 	ExeName     = "pawlice.exe"
-	Version     = "0.1.0"
+	Version     = "0.2.0"
 )
 
 func env(name, def string) string {
@@ -182,7 +183,13 @@ func (t *Tail) Next() []rules.Alert {
 	}
 	if !t.init {
 		t.init, t.off = true, st.Size()
-		return nil
+		var fresh []rules.Alert // alerts written moments before we started (e.g. the welcome)
+		for _, a := range ReadAlerts(t.Path) {
+			if time.Since(a.Time) < 20*time.Second {
+				fresh = append(fresh, a)
+			}
+		}
+		return fresh
 	}
 	if st.Size() < t.off { // notebook was trimmed
 		t.off, t.rest = st.Size(), nil
