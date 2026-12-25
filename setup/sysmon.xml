@@ -1,0 +1,116 @@
+<!-- Pawlice's Sysmon configuration: light, tuned for a home PC. -->
+<Sysmon schemaversion="4.50">
+  <HashAlgorithms>sha256</HashAlgorithms>
+  <EventFiltering>
+    <!-- 1: every program start, with its command line -->
+    <RuleGroup name="" groupRelation="or">
+      <ProcessCreate onmatch="exclude"/>
+    </RuleGroup>
+    <!-- 3: network connections made by Windows tools that normally stay offline -->
+    <RuleGroup name="" groupRelation="or">
+      <NetworkConnect onmatch="include">
+        <Image condition="image">regsvr32.exe</Image>
+        <Image condition="image">mshta.exe</Image>
+        <Image condition="image">rundll32.exe</Image>
+        <Image condition="image">certutil.exe</Image>
+        <Image condition="image">wscript.exe</Image>
+        <Image condition="image">cscript.exe</Image>
+        <Image condition="image">installutil.exe</Image>
+        <Image condition="image">regasm.exe</Image>
+        <Image condition="image">cmstp.exe</Image>
+        <Image condition="image">notepad.exe</Image>
+        <Image condition="image">calc.exe</Image>
+      </NetworkConnect>
+    </RuleGroup>
+    <!-- 6: drivers that are not signed by Microsoft -->
+    <RuleGroup name="" groupRelation="or">
+      <DriverLoad onmatch="exclude">
+        <Signature condition="contains">Microsoft Windows</Signature>
+      </DriverLoad>
+    </RuleGroup>
+    <!-- 8: code injected into another program -->
+    <RuleGroup name="" groupRelation="or">
+      <CreateRemoteThread onmatch="exclude">
+        <SourceImage condition="is">C:\Windows\System32\csrss.exe</SourceImage>
+        <SourceImage condition="is">C:\Windows\System32\wininit.exe</SourceImage>
+        <SourceImage condition="is">C:\Windows\System32\svchost.exe</SourceImage>
+      </CreateRemoteThread>
+    </RuleGroup>
+    <!-- 10: who opens the Windows password keeper -->
+    <RuleGroup name="" groupRelation="or">
+      <ProcessAccess onmatch="include">
+        <TargetImage condition="image">lsass.exe</TargetImage>
+      </ProcessAccess>
+    </RuleGroup>
+    <!-- 11: suspicious files appearing -->
+    <RuleGroup name="" groupRelation="or">
+      <FileCreate onmatch="include">
+        <TargetFilename condition="end with">.dmp</TargetFilename>
+        <TargetFilename condition="end with">.exe</TargetFilename>
+        <TargetFilename condition="end with">.scr</TargetFilename>
+        <TargetFilename condition="end with">.hta</TargetFilename>
+        <TargetFilename condition="end with">.js</TargetFilename>
+        <TargetFilename condition="end with">.vbs</TargetFilename>
+        <TargetFilename condition="end with">.bat</TargetFilename>
+        <TargetFilename condition="end with">.cmd</TargetFilename>
+        <TargetFilename condition="end with">.save</TargetFilename>
+        <TargetFilename condition="end with">.hiv</TargetFilename>
+        <TargetFilename condition="contains">decrypt</TargetFilename>
+        <TargetFilename condition="contains">DECRYPT</TargetFilename>
+        <TargetFilename condition="contains">restore</TargetFilename>
+        <TargetFilename condition="contains">RESTORE</TargetFilename>
+        <TargetFilename condition="contains">ransom</TargetFilename>
+      </FileCreate>
+    </RuleGroup>
+    <!-- 17/18: communication channels used by attack toolkits -->
+    <RuleGroup name="" groupRelation="or">
+      <PipeEvent onmatch="include">
+        <PipeName condition="contains">msagent_</PipeName>
+        <PipeName condition="contains">postex_</PipeName>
+        <PipeName condition="contains">status_</PipeName>
+        <PipeName condition="contains">MSSE-</PipeName>
+        <PipeName condition="contains">meterpreter</PipeName>
+        <PipeName condition="contains">psexesvc</PipeName>
+        <PipeName condition="contains">paexec</PipeName>
+        <PipeName condition="contains">remcom</PipeName>
+        <PipeName condition="contains">csexec</PipeName>
+        <PipeName condition="contains">lsadump</PipeName>
+        <PipeName condition="contains">cachedump</PipeName>
+        <PipeName condition="contains">wceservicepipe</PipeName>
+      </PipeEvent>
+    </RuleGroup>
+    <!-- 19/20/21: hidden WMI triggers -->
+    <RuleGroup name="" groupRelation="or">
+      <WmiEvent onmatch="exclude"/>
+    </RuleGroup>
+    <!-- 22: sites looked up by command-line tools -->
+    <RuleGroup name="" groupRelation="or">
+      <DnsQuery onmatch="exclude">
+        <QueryName condition="end with">.microsoft.com</QueryName>
+        <QueryName condition="end with">.windowsupdate.com</QueryName>
+        <QueryName condition="end with">.windows.com</QueryName>
+        <QueryName condition="end with">.msftconnecttest.com</QueryName>
+      </DnsQuery>
+    </RuleGroup>
+    <!-- 25: a program replaced while starting -->
+    <RuleGroup name="" groupRelation="or">
+      <ProcessTampering onmatch="exclude"/>
+    </RuleGroup>
+    <!-- Not needed: Pawlice watches the registry itself -->
+    <RuleGroup name="" groupRelation="or">
+      <RegistryEvent onmatch="include"/>
+    </RuleGroup>
+    <RuleGroup name="" groupRelation="or">
+      <ImageLoad onmatch="include"/>
+    </RuleGroup>
+    <RuleGroup name="" groupRelation="or">
+      <FileCreateTime onmatch="include"/>
+    </RuleGroup>
+    <RuleGroup name="" groupRelation="or">
+      <RawAccessRead onmatch="include"/>
+    </RuleGroup>
+    <RuleGroup name="" groupRelation="or">
+      <FileCreateStreamHash onmatch="include"/>
+    </RuleGroup>
+  </EventFiltering>
+</Sysmon>

@@ -1,0 +1,12 @@
+build/
+*.exe
+*.test
+*.out
+*.log
+
+# editor and OS files
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini

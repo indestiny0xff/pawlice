@@ -1,0 +1,219 @@
+// Package core holds what every part of Pawlice shares: names, paths, the
+// configuration chosen during setup and the alert notebook files.
+package core
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"pawlice/rules"
+)
+
+const (
+	Name        = "Pawlice"
+	CatName     = "Officer Whiskers"
+	ServiceName = "Pawlice"
+	ExeName     = "pawlice.exe"
+	Version     = "0.1.0"
+)
+
+func env(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
+}
+
+// InstallDir is where the program lives once installed.
+func InstallDir() string { return filepath.Join(env("ProgramFiles", `C:\Program Files`), Name) }
+
+// InstalledExe is the installed program.
+func InstalledExe() string { return filepath.Join(InstallDir(), ExeName) }
+
+// DataDir is the machine-wide data folder (written by the service only).
+func DataDir() string { return filepath.Join(env("ProgramData", `C:\ProgramData`), Name) }
+
+// UserDir is the per-user data folder.
+func UserDir() string { return filepath.Join(env("LOCALAPPDATA", os.TempDir()), Name) }
+
+func AlertsFile() string     { return filepath.Join(DataDir(), "alerts.jsonl") }
+func StateFile() string      { return filepath.Join(DataDir(), "state.json") }
+func ConfigFile() string     { return filepath.Join(DataDir(), "config.json") }
+func LogFile() string        { return filepath.Join(DataDir(), "pawlice.log") }
+func UserAlertsFile() string { return filepath.Join(UserDir(), "alerts.jsonl") }
+
+// RequestsDir is where the cat drops "yes, fix it" notes for the service.
+func RequestsDir() string { return filepath.Join(DataDir(), "requests") }
+
+// IsInstalled reports whether setup has been completed on this PC.
+func IsInstalled() bool {
+	_, err1 := os.Stat(InstalledExe())
+	_, err2 := os.Stat(ConfigFile())
+	return err1 == nil && err2 == nil
+}
+
+// RunningInstalled reports whether this process is the installed copy.
+func RunningInstalled() bool {
+	exe, err := os.Executable()
+	return err == nil && strings.EqualFold(filepath.Clean(exe), filepath.Clean(InstalledExe()))
+}
+
+// Config is what the user chose during setup.
+type Config struct {
+	// What the cat watches.
+	RunBox      bool `json:"runbox"`      // Win+R history (ClickFix)
+	Startup     bool `json:"startup"`     // autostart registry keys, Startup folder, scheduled tasks
+	Settings    bool `json:"settings"`    // Windows safety settings
+	SecurityLog bool `json:"securityLog"` // Security + System event logs
+	PowerShell  bool `json:"powershell"`  // PowerShell logs
+	Defender    bool `json:"defender"`    // Windows Defender log
+	Sysmon      bool `json:"sysmon"`      // Sysmon log
+	Clipboard   bool `json:"clipboard"`   // commands landing in the clipboard
+	Downloads   bool `json:"downloads"`   // risky files in Downloads
+
+	// Extra Windows logging switched on by setup.
+	ProcAudit     bool `json:"procAudit"`   // "a program started" + its command line
+	ScriptBlock   bool `json:"scriptBlock"` // PowerShell script recording
+	InstallSysmon bool `json:"installSysmon"`
+
+	// What setup actually changed, so that uninstall can put it back.
+	Did struct {
+		ProcAudit   bool `json:"procAudit"`
+		CmdLine     bool `json:"cmdLine"`
+		ScriptBlock bool `json:"scriptBlock"`
+		Sysmon      bool `json:"sysmon"`
+	} `json:"did"`
+}
+
+// DefaultConfig is the one-click install: everything on.
+func DefaultConfig() Config {
+	return Config{RunBox: true, Startup: true, Settings: true, SecurityLog: true, PowerShell: true, Defender: true,
+		Sysmon: true, Clipboard: true, Downloads: true, ProcAudit: true, ScriptBlock: true, InstallSysmon: true}
+}
+
+// LoadConfig reads the saved configuration (defaults if there is none).
+func LoadConfig() Config {
+	c := DefaultConfig()
+	if b, err := os.ReadFile(ConfigFile()); err == nil {
+		_ = json.Unmarshal(b, &c)
+	}
+	return c
+}
+
+// SaveConfig writes the configuration.
+func SaveConfig(c Config) error {
+	b, _ := json.MarshalIndent(c, "", "  ")
+	return os.WriteFile(ConfigFile(), b, 0o644)
+}
+
+var appendMu sync.Mutex
+
+// AppendAlert adds an alert to a notebook file.
+func AppendAlert(path string, a *rules.Alert) error {
+	appendMu.Lock()
+	defer appendMu.Unlock()
+	_ = os.MkdirAll(filepath.Dir(path), 0o755)
+	if st, err := os.Stat(path); err == nil && st.Size() > 4<<20 {
+		trim(path)
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	b, _ := json.Marshal(a)
+	_, err = f.Write(append(b, '\n'))
+	return err
+}
+
+// trim keeps the newest half of a notebook that grew too big.
+func trim(path string) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	b = b[len(b)/2:]
+	if i := bytes.IndexByte(b, '\n'); i >= 0 {
+		b = b[i+1:]
+	}
+	_ = os.WriteFile(path, b, 0o644)
+}
+
+// ReadAlerts returns the alerts in a notebook, oldest first.
+func ReadAlerts(path string) []rules.Alert {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	var out []rules.Alert
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		var a rules.Alert
+		if json.Unmarshal(sc.Bytes(), &a) == nil && a.Title != "" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// Tail follows a notebook file and returns alerts as they are added.
+type Tail struct {
+	Path string
+	off  int64
+	init bool
+	rest []byte
+}
+
+// Next returns the alerts appended since the last call. The first call only
+// remembers where the file ends.
+func (t *Tail) Next() []rules.Alert {
+	st, err := os.Stat(t.Path)
+	if err != nil {
+		t.init = true // file may be created later: read it from the start
+		return nil
+	}
+	if !t.init {
+		t.init, t.off = true, st.Size()
+		return nil
+	}
+	if st.Size() < t.off { // notebook was trimmed
+		t.off, t.rest = st.Size(), nil
+		return nil
+	}
+	if st.Size() == t.off {
+		return nil
+	}
+	f, err := os.Open(t.Path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	if _, err := f.Seek(t.off, io.SeekStart); err != nil {
+		return nil
+	}
+	b, _ := io.ReadAll(io.LimitReader(f, 2<<20))
+	t.off += int64(len(b))
+	b = append(t.rest, b...)
+	var out []rules.Alert
+	for {
+		i := bytes.IndexByte(b, '\n')
+		if i < 0 {
+			break
+		}
+		var a rules.Alert
+		if json.Unmarshal(b[:i], &a) == nil && a.Title != "" {
+			out = append(out, a)
+		}
+		b = b[i+1:]
+	}
+	t.rest = append([]byte(nil), b...)
+	return out
+}

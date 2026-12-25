@@ -1,0 +1,270 @@
+// Package rules holds every detection Pawlice knows about, plus the small
+// engine that scores events. It is pure Go (no Windows calls) so it can be
+// unit-tested anywhere.
+package rules
+
+import (
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Event kinds.
+const (
+	KindProc      = "proc"      // a process started (Sysmon 1, Security 4688, PowerShell 400)
+	KindScript    = "script"    // a PowerShell script block (4104)
+	KindRunMRU    = "runmru"    // something typed in Win+R or the Explorer address bar
+	KindClipboard = "clipboard" // text that just landed in the clipboard
+	KindDownload  = "download"  // a new file in the Downloads folder
+	KindWinEvent  = "winevent"  // any other Windows event log record
+)
+
+// Event is one normalised observation.
+type Event struct {
+	Kind    string
+	Source  string // human label, e.g. "Sysmon", "Security log"
+	Channel string // short channel id, e.g. "sysmon", "security"
+	ID      int
+	Fields  map[string]string // lower-cased keys
+	Text    string            // main text the text rules look at
+	Time    time.Time
+}
+
+// F returns a field by (case-insensitive) name.
+func (e *Event) F(name string) string {
+	if e.Fields == nil {
+		return ""
+	}
+	return e.Fields[strings.ToLower(name)]
+}
+
+// Alert is what the cat shows.
+type Alert struct {
+	ID       string    `json:"id"`
+	Time     time.Time `json:"time"`
+	RuleID   string    `json:"rule"`
+	Title    string    `json:"title"`
+	Explain  string    `json:"explain"`
+	Advice   string    `json:"advice"`
+	Mitre    string    `json:"mitre,omitempty"`
+	Score    int       `json:"score"`
+	Level    int       `json:"level"`
+	Evidence string    `json:"evidence,omitempty"`
+	Source   string    `json:"source,omitempty"`
+	Also     []string  `json:"also,omitempty"`
+	Fix      *Fix      `json:"fix,omitempty"`
+}
+
+// Levels: 0 = only written in the notebook, 1..4 = the cat shows up.
+const (
+	LevelSilent   = 0
+	LevelCurious  = 1 // 30-49
+	LevelWary     = 2 // 50-69
+	LevelAngry    = 3 // 70-89
+	LevelFurious  = 4 // 90+
+	ScoreShowFrom = 30
+)
+
+// LevelFor converts a 0-100 score to a cat mood.
+func LevelFor(score int) int {
+	switch {
+	case score >= 90:
+		return LevelFurious
+	case score >= 70:
+		return LevelAngry
+	case score >= 50:
+		return LevelWary
+	case score >= ScoreShowFrom:
+		return LevelCurious
+	}
+	return LevelSilent
+}
+
+// Rule is one detection.
+type Rule struct {
+	ID      string
+	Title   string
+	Explain string
+	Advice  string
+	Mitre   string
+	Score   int
+
+	Kinds    []string // event kinds this applies to; empty = any
+	Channel  string   // restrict to one event log channel
+	EventIDs []int
+
+	Text        *regexp.Regexp   // must match the (expanded) text
+	And         []*regexp.Regexp // all must match too
+	Unless      *regexp.Regexp   // must NOT match
+	Field       map[string]*regexp.Regexp
+	FieldUnless map[string]*regexp.Regexp
+	Custom      func(*Event) bool
+	DynScore    func(*Event) int // overrides Score; <=0 means "no match"
+
+	Evidence  string // template like "{image} -> {targetimage}"
+	Cooldown  time.Duration
+	Threshold int // need this many hits ...
+	Window    time.Duration
+
+	IsText bool   // generic text rule: also used to judge registry values, tasks, ...
+	Fix    string // "" = default, "none", "svc", "user", "kill-proc", "kill-source"
+}
+
+func re(p string) *regexp.Regexp { return regexp.MustCompile("(?is)" + p) }
+
+var textKinds = []string{KindProc, KindScript, KindRunMRU, KindClipboard}
+
+// tx builds a generic text rule.
+func tx(id string, score int, mitre, title, explain, advice, pattern string) Rule {
+	return Rule{ID: id, Score: score, Mitre: mitre, Title: title, Explain: explain, Advice: advice,
+		Text: re(pattern), Kinds: textKinds, IsText: true}
+}
+
+// ev builds an event-log rule.
+func ev(id string, score int, mitre, channel string, ids []int, title, explain, advice string) Rule {
+	return Rule{ID: id, Score: score, Mitre: mitre, Title: title, Explain: explain, Advice: advice,
+		Channel: channel, EventIDs: ids}
+}
+
+func (r Rule) and(p ...string) Rule {
+	for _, s := range p {
+		r.And = append(r.And, re(s))
+	}
+	return r
+}
+func (r Rule) unless(p string) Rule { r.Unless = re(p); return r }
+func (r Rule) only(kinds ...string) Rule {
+	r.Kinds = kinds
+	return r
+}
+func (r Rule) field(name, p string) Rule {
+	m := map[string]*regexp.Regexp{}
+	for k, v := range r.Field {
+		m[k] = v
+	}
+	m[name] = re(p)
+	r.Field = m
+	r.IsText = false
+	return r
+}
+func (r Rule) fieldUnless(name, p string) Rule {
+	m := map[string]*regexp.Regexp{}
+	for k, v := range r.FieldUnless {
+		m[k] = v
+	}
+	m[name] = re(p)
+	r.FieldUnless = m
+	return r
+}
+func (r Rule) custom(f func(*Event) bool) Rule { r.Custom = f; r.IsText = false; return r }
+func (r Rule) dyn(f func(*Event) int) Rule     { r.DynScore = f; return r }
+func (r Rule) show(t string) Rule              { r.Evidence = t; return r }
+func (r Rule) fix(k string) Rule               { r.Fix = k; return r }
+func (r Rule) cool(d time.Duration) Rule       { r.Cooldown = d; return r }
+func (r Rule) atLeast(n int, w time.Duration) Rule {
+	r.Threshold, r.Window = n, w
+	return r
+}
+
+func (r *Rule) kindOK(kind string) bool {
+	if len(r.Kinds) == 0 {
+		return true
+	}
+	for _, k := range r.Kinds {
+		if k == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Rule) matches(e *Event, text string) bool {
+	if !r.kindOK(e.Kind) {
+		return false
+	}
+	if r.Channel != "" && r.Channel != e.Channel {
+		return false
+	}
+	if len(r.EventIDs) > 0 {
+		ok := false
+		for _, id := range r.EventIDs {
+			if id == e.ID {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return false
+		}
+	}
+	if r.Text != nil && !r.Text.MatchString(text) {
+		return false
+	}
+	for _, a := range r.And {
+		if !a.MatchString(text) {
+			return false
+		}
+	}
+	if r.Unless != nil && r.Unless.MatchString(text) {
+		return false
+	}
+	for k, x := range r.Field {
+		if !x.MatchString(e.Fields[k]) {
+			return false
+		}
+	}
+	for k, x := range r.FieldUnless {
+		if x.MatchString(e.Fields[k]) {
+			return false
+		}
+	}
+	if r.Custom != nil && !r.Custom(e) {
+		return false
+	}
+	return true
+}
+
+// matchesText is used when judging free text (a registry value, a task
+// action...): only the text conditions apply.
+func (r *Rule) matchesText(text string) bool {
+	if !r.IsText || r.Text == nil || !r.Text.MatchString(text) {
+		return false
+	}
+	for _, a := range r.And {
+		if !a.MatchString(text) {
+			return false
+		}
+	}
+	if r.Unless != nil && r.Unless.MatchString(text) {
+		return false
+	}
+	return true
+}
+
+// Fix is a one-tap remedy the cat can offer with an alert. The question must
+// stay short and plain: the user only answers Yes or No.
+type Fix struct {
+	Kind     string `json:"kind"`
+	Question string `json:"question"`
+	Target   string `json:"target,omitempty"`
+	Arg      string `json:"arg,omitempty"`
+	Old      string `json:"old,omitempty"`
+}
+
+// Fix kinds. The first group needs the background service (administrator
+// power); the last two are done by the cat itself in the user's session.
+const (
+	FixKill        = "kill"       // Target = pid, Arg = program path
+	FixKillCmd     = "kill-cmd"   // Arg = command line typed in the Run box
+	FixRegDelete   = "reg-delete" // Target = key, Arg = value name
+	FixRegSet      = "reg-set"    // same, Old = value to put back
+	FixQuarantine  = "quarantine" // Target = file
+	FixTaskOff     = "task-off"   // Target = task name
+	FixSvcOff      = "svc-off"    // Target = service name
+	FixUserOff     = "user-off"   // Target = account name
+	FixClipClear   = "clip-clear" // done by the agent
+	FixUserFileOff = "user-file"  // Target = file in the user's Downloads, done by the agent
+)
+
+// Local reports whether the agent can apply the fix without the service.
+func (f *Fix) Local() bool { return f.Kind == FixClipClear || f.Kind == FixUserFileOff }

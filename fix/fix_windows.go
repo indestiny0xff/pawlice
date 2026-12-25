@@ -1,0 +1,383 @@
+//go:build windows
+
+// Package fix carries out the one-tap remedies the cat offers ("Want me to
+// stop it?"). Each remedy is small, targeted and, where possible, reversible.
+package fix
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/mgr"
+
+	"pawlice/core"
+	"pawlice/rules"
+)
+
+// Apply runs a remedy and returns a short, plain sentence about what was done.
+func Apply(f *rules.Fix) (string, error) {
+	switch f.Kind {
+	case rules.FixKill:
+		return killPID(f.Target, f.Arg)
+	case rules.FixKillCmd:
+		return killByCommand(f.Arg)
+	case rules.FixRegDelete:
+		return regDelete(f.Target, f.Arg)
+	case rules.FixRegSet:
+		return regSet(f.Target, f.Arg, f.Old)
+	case rules.FixQuarantine:
+		return Quarantine(f.Target, filepath.Join(core.DataDir(), "quarantine"))
+	case rules.FixTaskOff:
+		return taskOff(f.Target)
+	case rules.FixSvcOff:
+		return svcOff(f.Target)
+	case rules.FixUserOff:
+		return userOff(f.Target)
+	}
+	return "", errors.New("I don't know how to do that")
+}
+
+// ---------------------------------------------------------------- processes
+
+var protected = map[string]bool{"system": true, "smss.exe": true, "csrss.exe": true, "wininit.exe": true, "winlogon.exe": true,
+	"services.exe": true, "lsass.exe": true, "svchost.exe": true, "dwm.exe": true, "explorer.exe": true, "fontdrvhost.exe": true,
+	"registry": true, "memory compression": true, strings.ToLower(core.ExeName): true}
+
+type procInfo struct {
+	pid, ppid uint32
+	exe       string
+}
+
+func snapshot() []procInfo {
+	h, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil
+	}
+	defer windows.CloseHandle(h)
+	var e windows.ProcessEntry32
+	e.Size = uint32(unsafe.Sizeof(e))
+	var out []procInfo
+	for err = windows.Process32First(h, &e); err == nil; err = windows.Process32Next(h, &e) {
+		out = append(out, procInfo{e.ProcessID, e.ParentProcessID, windows.UTF16ToString(e.ExeFile[:])})
+	}
+	return out
+}
+
+func imagePath(pid uint32) string {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]uint16, 1024)
+	n := uint32(len(buf))
+	if windows.QueryFullProcessImageName(h, 0, &buf[0], &n) != nil {
+		return ""
+	}
+	return windows.UTF16ToString(buf[:n])
+}
+
+func commandLine(pid uint32) string {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]byte, 16<<10)
+	var n uint32
+	const processCommandLineInformation = 60
+	if err := windows.NtQueryInformationProcess(h, processCommandLineInformation, unsafe.Pointer(&buf[0]), uint32(len(buf)), &n); err != nil {
+		return ""
+	}
+	us := (*windows.NTUnicodeString)(unsafe.Pointer(&buf[0]))
+	return us.String()
+}
+
+// killTree ends a process and everything it started.
+func killTree(root uint32, procs []procInfo) int {
+	kids := map[uint32][]uint32{}
+	for _, p := range procs {
+		kids[p.ppid] = append(kids[p.ppid], p.pid)
+	}
+	var order []uint32
+	seen := map[uint32]bool{}
+	var walk func(uint32)
+	walk = func(pid uint32) {
+		if seen[pid] || len(order) > 200 {
+			return
+		}
+		seen[pid] = true
+		for _, k := range kids[pid] {
+			walk(k)
+		}
+		order = append(order, pid) // children first
+	}
+	walk(root)
+	names := map[uint32]string{}
+	for _, p := range procs {
+		names[p.pid] = strings.ToLower(p.exe)
+	}
+	n := 0
+	self := uint32(os.Getpid())
+	for _, pid := range order {
+		if pid <= 4 || pid == self || protected[names[pid]] {
+			continue
+		}
+		h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, pid)
+		if err != nil {
+			continue
+		}
+		if windows.TerminateProcess(h, 1) == nil {
+			n++
+		}
+		windows.CloseHandle(h)
+	}
+	return n
+}
+
+func killPID(pidText, image string) (string, error) {
+	p, err := strconv.ParseUint(strings.TrimSpace(pidText), 10, 32)
+	if err != nil || p <= 4 {
+		return "", errors.New("I lost track of that program")
+	}
+	pid := uint32(p)
+	procs := snapshot()
+	name := ""
+	for _, pr := range procs {
+		if pr.pid == pid {
+			name = pr.exe
+		}
+	}
+	if name == "" {
+		return "", errors.New("it had already finished by itself, so there was nothing left to stop")
+	}
+	if protected[strings.ToLower(name)] {
+		return "", errors.New("that is a part of Windows itself; stopping it would crash the PC, so I left it alone")
+	}
+	// Make sure the number still belongs to the same program.
+	now := imagePath(pid)
+	if image != "" && now != "" && !strings.EqualFold(filepath.Base(image), filepath.Base(now)) {
+		return "", errors.New("it had already finished by itself, so there was nothing left to stop")
+	}
+	if image == "" && !regexp.MustCompile(`(?i)^(powershell|pwsh|powershell_ise)\.exe$`).MatchString(name) {
+		return "", errors.New("it had already finished by itself, so there was nothing left to stop")
+	}
+	if killTree(pid, procs) == 0 {
+		return "", errors.New("Windows did not let me stop it")
+	}
+	return "I stopped " + name + " and everything it had started.", nil
+}
+
+func argsOf(cmd string) string {
+	cmd = strings.TrimSpace(cmd)
+	if strings.HasPrefix(cmd, `"`) {
+		if i := strings.Index(cmd[1:], `"`); i >= 0 {
+			return strings.TrimSpace(cmd[i+2:])
+		}
+	}
+	if i := strings.IndexAny(cmd, " \t"); i >= 0 {
+		return strings.TrimSpace(cmd[i+1:])
+	}
+	return ""
+}
+
+func killByCommand(cmd string) (string, error) {
+	needle := strings.ToLower(argsOf(cmd))
+	if len(needle) < 8 {
+		needle = strings.ToLower(strings.TrimSpace(cmd))
+	}
+	if len(needle) < 8 {
+		return "", errors.New("the command was too short for me to find it safely")
+	}
+	procs := snapshot()
+	self := uint32(os.Getpid())
+	n := 0
+	for _, p := range procs {
+		if p.pid <= 4 || p.pid == self || protected[strings.ToLower(p.exe)] {
+			continue
+		}
+		if cl := strings.ToLower(commandLine(p.pid)); cl != "" && strings.Contains(cl, needle) {
+			n += killTree(p.pid, procs)
+		}
+	}
+	if n == 0 {
+		return "", errors.New("it had already finished, so there was nothing left to stop. Please follow the advice I gave you")
+	}
+	return fmt.Sprintf("I stopped it (%d program(s) ended).", n), nil
+}
+
+// ----------------------------------------------------------------- registry
+
+func openKey(target string, access uint32) (registry.Key, error) {
+	var root registry.Key
+	var path string
+	switch {
+	case strings.HasPrefix(target, `HKLM\`):
+		root, path = registry.LOCAL_MACHINE, target[5:]
+	case strings.HasPrefix(target, `HKU\`):
+		root, path = registry.USERS, target[4:]
+	default:
+		return 0, errors.New("I don't recognise that setting")
+	}
+	return registry.OpenKey(root, path, access)
+}
+
+func regDelete(target, name string) (string, error) {
+	k, err := openKey(target, registry.SET_VALUE)
+	if err != nil {
+		return "", errors.New("the setting was already gone")
+	}
+	defer k.Close()
+	if err := k.DeleteValue(name); err != nil {
+		if errors.Is(err, registry.ErrNotExist) {
+			return "", errors.New("the setting was already gone")
+		}
+		return "", errors.New("Windows did not let me remove it")
+	}
+	return "I removed it. It won't start by itself anymore.", nil
+}
+
+func regSet(target, name, old string) (string, error) {
+	k, err := openKey(target, registry.SET_VALUE|registry.QUERY_VALUE)
+	if err != nil {
+		return "", errors.New("Windows did not let me change it back")
+	}
+	defer k.Close()
+	_, typ, gerr := k.GetValue(name, nil)
+	if gerr != nil {
+		typ = registry.SZ
+		if _, e := strconv.ParseUint(old, 10, 32); e == nil && old != "" {
+			typ = registry.DWORD
+		}
+	}
+	switch typ {
+	case registry.DWORD:
+		v, e := strconv.ParseUint(old, 10, 32)
+		if e != nil {
+			err = k.DeleteValue(name)
+		} else {
+			err = k.SetDWordValue(name, uint32(v))
+		}
+	case registry.QWORD:
+		v, _ := strconv.ParseUint(old, 10, 64)
+		err = k.SetQWordValue(name, v)
+	case registry.MULTI_SZ:
+		err = k.SetStringsValue(name, strings.Split(old, "; "))
+	case registry.EXPAND_SZ:
+		err = k.SetExpandStringValue(name, old)
+	default:
+		err = k.SetStringValue(name, old)
+	}
+	if err != nil {
+		return "", errors.New("Windows did not let me change it back")
+	}
+	return "I put the setting back the way it was.", nil
+}
+
+// -------------------------------------------------------------------- files
+
+// Quarantine moves a file into a locked-away folder, where it can no longer
+// run by accident. Nothing is deleted.
+func Quarantine(path, dir string) (string, error) {
+	if _, err := os.Stat(path); err != nil {
+		return "", errors.New("the file was already gone")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", errors.New("I could not prepare the locked folder")
+	}
+	dst := filepath.Join(dir, time.Now().Format("20060102-150405")+"_"+filepath.Base(path)+".locked")
+	if err := os.Rename(path, dst); err != nil {
+		if err = copyFile(path, dst); err != nil {
+			return "", errors.New("Windows did not let me move the file")
+		}
+		if err = os.Remove(path); err != nil {
+			os.Remove(dst)
+			return "", errors.New("Windows did not let me move the file")
+		}
+	}
+	return "I locked the file away in " + dir + ". Nothing was deleted.", nil
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	if _, err = io.Copy(out, in); err != nil {
+		out.Close()
+		os.Remove(dst)
+		return err
+	}
+	return out.Close()
+}
+
+// ------------------------------------------------- tasks, services, accounts
+
+func run(name string, args ...string) error {
+	cmd := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", name), args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	return cmd.Run()
+}
+
+func taskOff(name string) (string, error) {
+	if strings.ContainsAny(name, `"/`) {
+		return "", errors.New("that task has an odd name, I left it alone")
+	}
+	if err := run("schtasks.exe", "/Change", "/TN", `\`+name, "/DISABLE"); err != nil {
+		return "", errors.New("Windows did not let me switch the task off")
+	}
+	return "I switched the task off. It is still there (Task Scheduler) but it won't run.", nil
+}
+
+func svcOff(name string) (string, error) {
+	m, err := mgr.Connect()
+	if err != nil {
+		return "", errors.New("Windows did not let me reach its services")
+	}
+	defer m.Disconnect()
+	s, err := m.OpenService(name)
+	if err != nil {
+		return "", errors.New("the service was already gone")
+	}
+	defer s.Close()
+	s.Control(svc.Stop)
+	c, err := s.Config()
+	if err == nil {
+		c.StartType = mgr.StartDisabled
+		err = s.UpdateConfig(c)
+	}
+	if err != nil {
+		return "", errors.New("Windows did not let me switch the service off")
+	}
+	return "I stopped the service and told Windows not to start it again.", nil
+}
+
+var reUser = regexp.MustCompile(`^[^"/\\\[\]:;|=,+*?<>\s][^"/\\\[\]:;|=,+*?<>]{0,19}$`)
+
+func userOff(name string) (string, error) {
+	if !reUser.MatchString(name) {
+		return "", errors.New("that account has an odd name, I left it alone")
+	}
+	if err := run("net.exe", "user", name, "/active:no"); err != nil {
+		return "", errors.New("Windows did not let me lock the account")
+	}
+	return "I locked the account '" + name + "'. Nobody can sign in with it now.", nil
+}

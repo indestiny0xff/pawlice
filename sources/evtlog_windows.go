@@ -1,0 +1,279 @@
+//go:build windows
+
+// Package sources collects raw observations from Windows: event logs, the
+// registry and a few folders. It never blocks or changes anything.
+package sources
+
+import (
+	"encoding/xml"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+
+	"pawlice/rules"
+)
+
+// Channel is one Windows event log Pawlice listens to.
+type Channel struct {
+	Path  string
+	Short string
+	Label string
+	Group string // which setup switch controls it
+	IDs   []int
+	Extra []string // extra XPath selectors
+}
+
+// Channels lists every log and the event IDs that have rules.
+var Channels = []Channel{
+	{Path: "Security", Short: "security", Label: "Windows Security log", Group: "security",
+		IDs:   []int{1102, 4688, 4719, 4720, 4722, 4724, 4732, 4625},
+		Extra: []string{`*[System[(EventID=4624)]] and *[EventData[Data[@Name='LogonType']='10']]`}},
+	{Path: "System", Short: "system", Label: "Windows System log", Group: "security", IDs: []int{104, 7045}},
+	{Path: "Microsoft-Windows-Bits-Client/Operational", Short: "bits", Label: "Background downloads log", Group: "security", IDs: []int{59}},
+	{Path: "Microsoft-Windows-WMI-Activity/Operational", Short: "wmi", Label: "WMI log", Group: "security", IDs: []int{5861}},
+	{Path: "Microsoft-Windows-VHDMP-Operational", Short: "vhdmp", Label: "Disk image log", Group: "security", IDs: []int{1}},
+	{Path: "Microsoft-Windows-PowerShell/Operational", Short: "powershell", Label: "PowerShell log", Group: "powershell", IDs: []int{4104}},
+	{Path: "Windows PowerShell", Short: "powershell-classic", Label: "PowerShell log", Group: "powershell", IDs: []int{400}},
+	{Path: "Microsoft-Windows-Windows Defender/Operational", Short: "defender", Label: "Windows Defender", Group: "defender",
+		IDs: []int{1006, 1015, 1116, 1118, 1119, 5001, 5007, 5010, 5012, 5013}},
+	{Path: "Microsoft-Windows-Sysmon/Operational", Short: "sysmon", Label: "Sysmon", Group: "sysmon",
+		IDs: []int{1, 3, 4, 6, 8, 10, 11, 17, 18, 20, 22, 25}},
+}
+
+var (
+	wevtapi          = windows.NewLazySystemDLL("wevtapi.dll")
+	procEvtSubscribe = wevtapi.NewProc("EvtSubscribe")
+	procEvtNext      = wevtapi.NewProc("EvtNext")
+	procEvtRender    = wevtapi.NewProc("EvtRender")
+	procEvtClose     = wevtapi.NewProc("EvtClose")
+)
+
+const (
+	evtSubscribeToFutureEvents = 1
+	evtRenderEventXML          = 1
+	errNoMoreItems             = syscall.Errno(259)
+	errInsufficientBuffer      = syscall.Errno(122)
+)
+
+func (c Channel) query() string {
+	var sb strings.Builder
+	sb.WriteString(`<QueryList><Query Id="0">`)
+	if len(c.IDs) > 0 {
+		parts := make([]string, len(c.IDs))
+		for i, id := range c.IDs {
+			parts[i] = fmt.Sprintf("EventID=%d", id)
+		}
+		fmt.Fprintf(&sb, `<Select Path="%s">*[System[(%s)]]</Select>`, c.Path, strings.Join(parts, " or "))
+	}
+	for _, x := range c.Extra {
+		fmt.Fprintf(&sb, `<Select Path="%s">%s</Select>`, c.Path, x)
+	}
+	sb.WriteString(`</Query></QueryList>`)
+	return sb.String()
+}
+
+// Subscribe follows one channel until stop is closed, calling emit for each
+// new record. If the channel is missing (e.g. Sysmon not installed yet) it
+// retries every minute.
+func Subscribe(c Channel, stop <-chan struct{}, emit func(*rules.Event), logf func(string, ...any)) {
+	warned := false
+	for {
+		err := subscribeOnce(c, stop, emit)
+		if err == nil {
+			return // stopped
+		}
+		if !warned {
+			logf("log %q not available yet: %v", c.Path, err)
+			warned = true
+		}
+		select {
+		case <-stop:
+			return
+		case <-time.After(time.Minute):
+		}
+	}
+}
+
+// CanRead reports whether a channel can be subscribed to right now.
+func CanRead(c Channel) error {
+	sig, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(sig)
+	q, _ := windows.UTF16PtrFromString(c.query())
+	h, _, e := procEvtSubscribe.Call(0, uintptr(sig), 0, uintptr(unsafe.Pointer(q)), 0, 0, 0, evtSubscribeToFutureEvents)
+	if h == 0 {
+		return e
+	}
+	procEvtClose.Call(h)
+	return nil
+}
+
+func subscribeOnce(c Channel, stop <-chan struct{}, emit func(*rules.Event)) error {
+	sig, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		return err
+	}
+	defer windows.CloseHandle(sig)
+	q, _ := windows.UTF16PtrFromString(c.query())
+	sub, _, e := procEvtSubscribe.Call(0, uintptr(sig), 0, uintptr(unsafe.Pointer(q)), 0, 0, 0, evtSubscribeToFutureEvents)
+	if sub == 0 {
+		return e
+	}
+	defer procEvtClose.Call(sub)
+
+	buf := make([]uint16, 32<<10)
+	handles := make([]uintptr, 16)
+	for {
+		select {
+		case <-stop:
+			return nil
+		default:
+		}
+		if s, _ := windows.WaitForSingleObject(sig, 500); s != windows.WAIT_OBJECT_0 {
+			continue
+		}
+		for {
+			var got uint32
+			r, _, e := procEvtNext.Call(sub, uintptr(len(handles)), uintptr(unsafe.Pointer(&handles[0])), 0, 0, uintptr(unsafe.Pointer(&got)))
+			if r == 0 {
+				if e == errNoMoreItems || e == syscall.Errno(258) || e == syscall.Errno(1460) {
+					windows.ResetEvent(sig)
+					break
+				}
+				return e // subscription broke (log cleared, service restarted...): resubscribe
+			}
+			for i := 0; i < int(got); i++ {
+				xmlText := render(handles[i], &buf)
+				procEvtClose.Call(handles[i])
+				if xmlText == "" {
+					continue
+				}
+				if ev := parse(c, xmlText); ev != nil {
+					emit(ev)
+				}
+			}
+		}
+	}
+}
+
+func render(h uintptr, buf *[]uint16) string {
+	var used, count uint32
+	for try := 0; try < 2; try++ {
+		r, _, e := procEvtRender.Call(0, h, evtRenderEventXML, uintptr(len(*buf)*2), uintptr(unsafe.Pointer(&(*buf)[0])),
+			uintptr(unsafe.Pointer(&used)), uintptr(unsafe.Pointer(&count)))
+		if r != 0 {
+			n := int(used / 2)
+			if n > len(*buf) {
+				n = len(*buf)
+			}
+			return strings.TrimRight(windows.UTF16ToString((*buf)[:n]), "\x00")
+		}
+		if e != errInsufficientBuffer || used > 4<<20 {
+			return ""
+		}
+		*buf = make([]uint16, used/2+16)
+	}
+	return ""
+}
+
+type xData struct {
+	Name  string `xml:"Name,attr"`
+	Value string `xml:",chardata"`
+}
+
+type xEvent struct {
+	System struct {
+		Provider struct {
+			Name string `xml:"Name,attr"`
+		} `xml:"Provider"`
+		EventID   string `xml:"EventID"`
+		Execution struct {
+			ProcessID string `xml:"ProcessID,attr"`
+		} `xml:"Execution"`
+	} `xml:"System"`
+	EventData struct {
+		Data []xData `xml:"Data"`
+	} `xml:"EventData"`
+	UserData struct {
+		Inner string `xml:",innerxml"`
+	} `xml:"UserData"`
+}
+
+var (
+	reBadRef   = regexp.MustCompile(`&#x?[0-9a-fA-F]+;`)
+	reLeaf     = regexp.MustCompile(`<([A-Za-z_][\w.-]*)(?:\s[^>]*)?>([^<]*)</[\w.:-]+>`)
+	reHostApp  = regexp.MustCompile(`HostApplication=([^\r\n]*)`)
+	rePSSystem = regexp.MustCompile(`(?i)^[a-z]:\\(windows\\|program files\\windowspowershell\\modules\\|programdata\\microsoft\\windows defender)`)
+	unescape   = strings.NewReplacer("&lt;", "<", "&gt;", ">", "&quot;", `"`, "&apos;", "'", "&amp;", "&")
+)
+
+func parse(c Channel, text string) *rules.Event {
+	var x xEvent
+	if err := xml.Unmarshal([]byte(text), &x); err != nil {
+		// Control characters make Go's XML parser give up: drop them and retry.
+		if err = xml.Unmarshal([]byte(reBadRef.ReplaceAllString(text, " ")), &x); err != nil {
+			return nil
+		}
+	}
+	id := 0
+	fmt.Sscanf(strings.TrimSpace(x.System.EventID), "%d", &id)
+	f := map[string]string{}
+	var all []string
+	for i, d := range x.EventData.Data {
+		name := strings.ToLower(d.Name)
+		if name == "" {
+			name = fmt.Sprintf("p%d", i)
+		}
+		f[name] = d.Value
+		all = append(all, d.Value)
+	}
+	for _, m := range reLeaf.FindAllStringSubmatch(x.UserData.Inner, 64) {
+		v := unescape.Replace(m[2])
+		f[strings.ToLower(m[1])] = v
+		all = append(all, v)
+	}
+	e := &rules.Event{Kind: rules.KindWinEvent, Source: c.Label, Channel: c.Short, ID: id, Fields: f,
+		Text: strings.Join(all, "\n"), Time: time.Now()}
+
+	asProc := func(image, cmd, parent string) {
+		e.Kind = rules.KindProc
+		f["image"], f["cmdline"], f["parent"] = image, cmd, parent
+		e.Text = cmd
+		if image != "" && !strings.Contains(strings.ToLower(cmd), strings.ToLower(image)) {
+			e.Text = strings.TrimSpace(cmd + "\n" + image)
+		}
+	}
+	switch {
+	case c.Short == "sysmon" && id == 1:
+		f["origname"] = f["originalfilename"]
+		f["pid"] = f["processid"]
+		asProc(f["image"], f["commandline"], f["parentimage"])
+	case c.Short == "security" && id == 4688:
+		if n, err := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(f["newprocessid"]), "0x"), 16, 32); err == nil {
+			f["pid"] = fmt.Sprint(n)
+		}
+		asProc(f["newprocessname"], f["commandline"], f["parentprocessname"])
+	case c.Short == "powershell-classic" && id == 400:
+		m := reHostApp.FindStringSubmatch(e.Text)
+		if m == nil || strings.TrimSpace(m[1]) == "" {
+			return nil
+		}
+		asProc("", strings.TrimSpace(m[1]), "")
+	case c.Short == "powershell" && id == 4104:
+		if rePSSystem.MatchString(f["path"]) {
+			return nil // Windows' own scripts
+		}
+		e.Kind = rules.KindScript
+		f["pid"] = x.System.Execution.ProcessID
+		e.Text = f["scriptblocktext"]
+	}
+	return e
+}
