@@ -17,6 +17,8 @@ const (
 	KindClipboard = "clipboard" // text that just landed in the clipboard
 	KindDownload  = "download"  // a new file in the Downloads folder
 	KindWinEvent  = "winevent"  // any other Windows event log record
+	KindAccess    = "access"    // Linux: a program opened a file that holds secrets
+	KindFiles     = "files"     // Linux and Mac: something is happening to the user's documents
 )
 
 // Event is one normalised observation.
@@ -106,8 +108,9 @@ type Rule struct {
 	Threshold int // need this many hits ...
 	Window    time.Duration
 
-	IsText bool   // generic text rule: also used to judge registry values, tasks, ...
-	Fix    string // "" = default, "none", "svc", "user", "kill-proc", "kill-source"
+	IsText  bool   // generic text rule: also used to judge registry values, tasks, ...
+	Custom2 bool   // written by the user (rules.json)
+	Fix     string // "" = default, "none", "svc", "user", "kill-proc", "kill-source"
 }
 
 func re(p string) *regexp.Regexp { return regexp.MustCompile("(?is)" + p) }
@@ -264,6 +267,7 @@ const (
 	FixUserOff     = "user-off"   // Target = account name
 	FixClipClear   = "clip-clear" // done by the agent
 	FixUserFileOff = "user-file"  // Target = file in the user's Downloads, done by the agent
+	FixLineDel     = "line-del"   // Target = text file, Arg = the line to take out (Linux and Mac)
 )
 
 // Local reports whether the agent can apply the fix without the service.

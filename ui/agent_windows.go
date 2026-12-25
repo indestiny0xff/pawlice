@@ -72,6 +72,7 @@ func RunAgent(demo int) {
 	}
 	Init()
 	a := &agent{overlay: NewOverlay(), engine: rules.NewEngine(), cfg: core.LoadConfig()}
+	go a.engine.FollowCustom(core.CustomRulesFile(), make(chan struct{}), func(string, ...any) {})
 	a.overlay.OnChoice = a.choice
 	mainExtra = a.mainMsg
 

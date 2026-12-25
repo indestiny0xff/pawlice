@@ -1,5 +1,3 @@
-//go:build windows
-
 package guard
 
 import (
@@ -7,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -95,12 +94,20 @@ func Result(msg string, err error) *rules.Alert {
 		a.RuleID, a.Score, a.Level = "FIX-FAIL", 50, rules.LevelWary
 		a.Title = "I couldn't do it"
 		a.Explain = "Sorry: " + err.Error() + "."
-		a.Advice = "Follow the advice from my previous warning, and run a full scan with Windows Security."
+		a.Advice = "Follow the advice from my previous warning" + scanTip(", and run a full scan with Windows Security") + "."
 		return a
 	}
 	a.RuleID, a.Score, a.Level = "FIX-OK", 30, rules.LevelCurious
 	a.Title = "Done!"
 	a.Explain = msg
-	a.Advice = "Nothing else to do right now. A quick scan with Windows Security never hurts."
+	a.Advice = "Nothing else to do right now." + scanTip(" A quick scan with Windows Security never hurts.")
 	return a
+}
+
+// scanTip keeps the Windows-only advice out of the Linux and Mac messages.
+func scanTip(s string) string {
+	if runtime.GOOS == "windows" {
+		return s
+	}
+	return ""
 }

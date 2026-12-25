@@ -1,20 +1,33 @@
 # Pawlice
 
-A police cat for your Windows PC.
+A police cat for your home computer. Windows, Linux and macOS.
 
-Home computers usually have one guard: the antivirus. Pawlice adds a second one. **Officer Whiskers** reads
-what Windows already writes down (event logs, registry, a few folders) and pops up in the corner of the screen
-when something behaves strangely. He explains it in plain words, and the angrier he looks, the more serious it is.
+Home computers usually have one guard: the antivirus. Pawlice adds a second one. **Officer Whiskers** watches
+how programs behave (what starts, what makes itself come back at every login, who reads your saved passwords,
+what happens to your documents) and pops up in the corner of the screen when something looks wrong. He explains
+it in plain words, and the angrier he looks, the more serious it is.
 
 ![The four moods](assets/preview/moods.png)
 
 - **No security knowledge needed.** Every alert says what happened, why it matters and what to do.
-- **One question, Yes or No.** When he can fix it (stop the program, undo the registry change, switch off the
-  task or service, lock the file away), he asks "Want me to stop it?". He never acts on his own.
-- **Nothing leaves the PC.** No cloud, no account, no telemetry.
-- **One file.** `pawlice.exe` is the installer, the background service and the cat.
+- **One question, Yes or No.** When he can fix it (stop the program, undo the change, lock the file away), he
+  asks "Want me to stop it?". He never acts on his own.
+- **Nothing leaves the computer.** No cloud, no account, no telemetry.
+- **One file.** The same program is the installer, the background patrol and the cat.
+- **Made for personal desktops and laptops**, not for servers or company networks.
+
+| System | Status | Details |
+|---|---|---|
+| Windows 10 / 11 | tested | [docs/windows.md](docs/windows.md) |
+| Linux (systemd desktop) | tested on Debian | [docs/linux.md](docs/linux.md) |
+| macOS | **not tested yet**: it builds and its rules pass the automated tests, but it has not been run on a real Mac | [docs/macos.md](docs/macos.md) |
+
+The three systems do not work the same way inside. On Windows Pawlice reads the event logs and the registry.
+Linux and macOS keep no such logs on a home computer, so there it watches programs and files directly.
 
 ## Install
+
+### Windows
 
 Double-click `pawlice.exe`.
 
@@ -27,6 +40,27 @@ Windows asks for administrator permission once. Uninstall from *Settings > Apps*
 the clock; the Windows settings changed by setup are put back.
 
 Try it without installing: `pawlice.exe demo` shows the four moods.
+
+### Linux
+
+```
+chmod +x pawlice-linux-amd64
+sudo ./pawlice-linux-amd64 install
+```
+
+(`pawlice-linux-arm64` for ARM computers.) Everything is on by default; `--no-clipboard`, `--no-ransom` and
+similar options leave parts out. Then `pawlice status`, `pawlice notebook`, `pawlice demo`, and
+`sudo pawlice uninstall` to remove everything.
+
+### macOS (not tested yet)
+
+```
+chmod +x pawlice-darwin-arm64
+sudo ./pawlice-darwin-arm64 install
+```
+
+(`pawlice-darwin-amd64` for Intel Macs.) The program is not signed by Apple: see [docs/macos.md](docs/macos.md)
+for what that means and for what the Mac version cannot do.
 
 ### If Windows Defender removes it
 
@@ -52,40 +86,66 @@ downloaded from this page or built yourself. To undo it, remove the folder from 
 
 ## What he detects
 
-About 130 detections, each with a 0-100 score and a MITRE ATT&CK technique:
+Each detection has a 0-100 score and a [MITRE ATT&CK](https://attack.mitre.org/) technique. About 130 on
+Windows, 60 on Linux, 60 on macOS.
 
-| Family | Examples |
-|---|---|
-| ClickFix / fake CAPTCHA | commands pasted in Win+R or the Explorer address bar, trap commands copied by a web page |
-| Start-up persistence | Run/RunOnce keys, Startup folder, scheduled tasks, Winlogon, IFEO debuggers, AppInit, LSA packages, WMI subscriptions, new services, forced browser extensions |
-| Password theft | SAM/SECURITY hive dumps, LSASS access and dumps, browser password files, Wi-Fi keys, WDigest |
-| Defences switched off | Defender disabled or excluded, firewall off, UAC weakened, logs wiped, SmartScreen off, boot settings |
-| Misused Windows tools | mshta, regsvr32, rundll32, certutil, bitsadmin, msiexec, wmic, encoded or hidden PowerShell, download-and-run |
-| Ransomware signs | shadow copies and backups deleted, ransom notes |
-| Accounts and remote access | new accounts, new administrators, RDP switched on, remote logons, password guessing, remote-control tools (tech-support scams) |
-| Other | crypto-miners, tunnels, renamed or impostor system programs, documents launching commands, disguised downloads |
+| Family | Windows | Linux | macOS |
+|---|---|---|---|
+| Fake CAPTCHA / "paste this command" | Run box, Explorer address bar, clipboard | commands pasted in a terminal, clipboard | same, plus fake password windows |
+| Download and run | PowerShell, mshta, certutil, bitsadmin, ... | a downloader feeding a shell (the pipeline is rebuilt), encoded commands | same |
+| Coming back at every start | Run keys, Startup folder, tasks, services, Winlogon, WMI | autostart entries, systemd units and timers, cron, shell start-up files | LaunchAgents, LaunchDaemons, cron, login plug-ins |
+| Password and wallet theft | password store dumps, browser files, Wi-Fi keys | **which program opens** browser passwords, keyrings, SSH keys, wallets | keychain dumps, fake password prompts, browser and wallet files read from commands |
+| Ransomware | shadow copies and backups deleted, ransom notes | bait files, mass renames, ransom notes, backups deleted | bait files, mass renames, ransom notes |
+| Defences switched off | Defender, firewall, UAC, logs wiped | firewall and protections stopped, logs wiped, history hidden | download warning removed, privacy permissions edited |
+| Accounts and remote access | new accounts and administrators, remote desktop | new accounts, new login keys, sudo rules | new administrators, remote login, screen sharing |
+| Other | miners, tunnels, impostor system programs, disguised downloads | miners, tunnels, remote shells, programs run from temporary folders, disguised downloads | same |
 
 Score to mood: below 30 only goes in the notebook, 30-49 calm, 50-69 suspicious, 70-89 angry, 90+ furious.
 
+## Understand a rule, write your own
+
+Every copy of Pawlice can explain itself:
+
+```
+pawlice docs list             every detection of this system, with its score
+pawlice docs NIX-PIPE-SH      one detection in depth: where it looks, the exact pattern, the exceptions,
+                              what the cat says and what he offers
+pawlice try "a command line"  which rules recognise this text (it is only read, never run)
+```
+
+And you can add rules of your own, in one small file that only an administrator can change:
+
+```
+pawlice rules new             create the file with an example
+pawlice rules check           check it
+```
+
+More in the [docs](docs/README.md) folder: [how it works](docs/how-it-works.md),
+[rules and scores](docs/rules.md), [your own rules](docs/custom-rules.md), and one page per system.
+
 ## Build
 
-Needs Go 1.24+ on Windows. No C compiler.
+Needs Go 1.24+. No C compiler. Every system can be built from any system.
 
 ```powershell
-.\build.ps1 -Test     # runs the rule tests, then builds build\pawlice.exe
+.\build.ps1 -Test -All     # runs the rule tests, then builds build\pawlice.exe and the Linux and macOS programs
 ```
+
+Without the script: `go build .` on the system you are on, or for another one
+`CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o pawlice-linux-amd64 .`
 
 Useful while developing:
 
-```powershell
-build\pawlice.exe demo 4        # show one sample alert (1-4), no install needed
-build\pawlice.exe debug 60      # run the detections in the foreground for 60 s and print alerts
-build\pawlice.exe render out    # draw the cat and sample alerts to PNG files
+```
+pawlice demo 4        show one sample alert (1-4), no install needed
+pawlice debug 60      run the detections in the foreground for 60 s and print alerts
+pawlice render out    draw the cat and sample alerts to PNG files
 ```
 
 ## Limits
 
 - It warns, and fixes only when you say Yes. It is not an antivirus and does not replace one.
-- Detection happens after the fact (seconds), from logs: a fast command may have finished before you answer.
-- The exe is not code-signed, so SmartScreen will warn on first run, and Windows Defender may remove it (see
-  "If Windows Defender removes it" above).
+- Detection happens seconds after the fact: a fast command may have finished before you answer.
+- Windows: the exe is not code-signed, so SmartScreen warns on first run and Windows Defender may remove it
+  (see "If Windows Defender removes it" above).
+- macOS: not tested yet, not signed by Apple, and it cannot see which program opens a file.

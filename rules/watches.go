@@ -41,6 +41,7 @@ type Watch struct {
 	Cond                          func(*Change) bool
 	Score                         func(*Change) int
 	Kind                          string // if set, the new value is fed to the text rules as this event kind
+	Fix                           string // Linux and Mac: "" = default remedy, "none", "user"
 }
 
 // Change is one difference found by a watch.

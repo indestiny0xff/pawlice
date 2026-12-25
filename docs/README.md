@@ -1,0 +1,23 @@
+# Pawlice documentation
+
+| Read this | To learn |
+|---|---|
+| [how-it-works.md](how-it-works.md) | The parts of Pawlice, how an event becomes a cat on screen, how a "Yes" becomes a remedy, and why it is built that way |
+| [rules.md](rules.md) | What a rule and a watch are made of, how the score is worked out, how to read a rule with `pawlice docs` |
+| [custom-rules.md](custom-rules.md) | Writing your own rules |
+| [windows.md](windows.md) | Windows: what is read (event logs, registry, folders), where files live, every detection |
+| [linux.md](linux.md) | Linux: what is read (program starts, file access, config files), where files live, every detection |
+| [macos.md](macos.md) | macOS: what is read, where files live, every detection, and what is **not tested yet** |
+
+The three systems do not work the same way, so each has its own page. Windows writes a lot down in event logs;
+Linux and macOS mostly do not, so there Pawlice watches programs and files directly.
+
+The same information is inside the program:
+
+```
+pawlice docs                     help
+pawlice docs list                every detection of this system (add windows, linux or mac for another one)
+pawlice docs NIX-PIPE-SH         one detection in depth
+pawlice try "some command"       which rules recognise a command line (it is only read, never run)
+pawlice rules new                start a file with your own rules
+```

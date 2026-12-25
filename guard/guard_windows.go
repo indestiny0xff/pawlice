@@ -22,6 +22,7 @@ import (
 // Run patrols until stop is closed. Every alert is handed to sink.
 func Run(stop <-chan struct{}, cfg core.Config, statePath string, sink func(*rules.Alert), logf func(string, ...any)) {
 	eng := rules.NewEngine()
+	go eng.FollowCustom(core.CustomRulesFile(), stop, logf)
 	var wg sync.WaitGroup
 	on := map[string]bool{"security": cfg.SecurityLog, "powershell": cfg.PowerShell, "defender": cfg.Defender, "sysmon": cfg.Sysmon}
 	for _, ch := range sources.Channels {

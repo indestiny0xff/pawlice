@@ -425,10 +425,12 @@ var reconRule = Rule{ID: "RECON", Score: 50, Mitre: "T1082",
 	Advice:  advDev, Cooldown: 10 * time.Minute, Fix: "none"}
 
 // amplifiers add a few points when a command also tries to stay unseen.
-var amplifiers = []struct {
+type amp struct {
 	re   string
 	what string
-}{
+}
+
+var amplifiers = []amp{
 	{`-w(in(dowstyle)?)?\s+(h(id(den)?)?|1)\b`, "hidden window"},
 	{`-nop(rofile)?\b`, "no profile"},
 	{`-e(xecution)?p(olicy)?\s+(bypass|unrestricted)`, "safety policy bypassed"},

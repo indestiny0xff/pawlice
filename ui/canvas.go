@@ -9,7 +9,6 @@ import (
 	"image/draw"
 	"math"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 
@@ -310,17 +309,20 @@ func loadFont(bold, mono bool) *opentype.Font {
 	if f, ok := fontFiles[key]; ok {
 		return f
 	}
-	dir := filepath.Join(os.Getenv("SystemRoot"), "Fonts")
-	name, fallback := "segoeui.ttf", goregular.TTF
+	fallback := goregular.TTF
 	switch {
 	case mono:
-		name, fallback = "consola.ttf", gomono.TTF
+		fallback = gomono.TTF
 	case bold:
-		name, fallback = "segoeuib.ttf", gobold.TTF
+		fallback = gobold.TTF
 	}
 	var f *opentype.Font
-	if b, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
-		f, _ = opentype.Parse(b)
+	for _, p := range fontPaths(bold, mono) {
+		if b, err := os.ReadFile(p); err == nil {
+			if f, _ = opentype.Parse(b); f != nil {
+				break
+			}
+		}
 	}
 	if f == nil {
 		f, _ = opentype.Parse(fallback)

@@ -1,0 +1,239 @@
+# Pawlice on Windows
+
+Status: **tested** on Windows 11.
+
+## Install and remove
+
+Double-click `pawlice.exe`: *Quick install* turns everything on, *Customize* lets you choose. Windows asks for
+administrator permission once. Remove it from *Settings > Apps* or from the cat icon next to the clock; the
+Windows settings changed by setup are put back.
+
+| What | Where |
+|---|---|
+| Program | `C:\Program Files\Pawlice\pawlice.exe` |
+| Notebook, settings, log, your rules | `C:\ProgramData\Pawlice\` (`alerts.jsonl`, `config.json`, `pawlice.log`, `rules.json`) |
+| Files locked away on your request | `C:\ProgramData\Pawlice\quarantine\` (kept when you uninstall) |
+| Background patrol | a Windows service running as SYSTEM, started with Windows |
+| The cat | the same exe started at login with the `agent` argument, in your session |
+
+## What it reads
+
+Windows records a lot by itself, so on Windows Pawlice mostly *reads logs*. Nothing is injected into other
+programs and there is no driver.
+
+### Event logs (live subscriptions)
+
+| Log | Event IDs | Used for |
+|---|---|---|
+| Security | 4688 | every program start with its command line (setup switches this recording on) |
+| Security | 1102, 4719 | the security log was wiped, the recording policy was changed |
+| Security | 4720, 4722, 4724, 4732 | account created, enabled, password reset, added to a group such as Administrators |
+| Security | 4625, 4624 (remote desktop type) | wrong passwords in a row, someone logged in from another computer |
+| System | 104, 7045 | a log was wiped, a new service was installed |
+| Microsoft-Windows-PowerShell/Operational | 4104 | the text of every PowerShell script that runs, already decoded by Windows (setup switches this on) |
+| Windows PowerShell | 400 | an old PowerShell version was started to avoid the recording above |
+| Microsoft-Windows-Windows Defender/Operational | 1006, 1015, 1116-1119, 5001, 5007, 5010, 5012, 5013 | Defender found something, or its protection was switched off or changed |
+| Microsoft-Windows-Bits-Client/Operational | 59 | a background download was started |
+| Microsoft-Windows-WMI-Activity/Operational | 5861 | a permanent WMI subscription (a way to run a program on a trigger) |
+| Microsoft-Windows-VHDMP-Operational | 1 | a disk image was opened |
+| Microsoft-Windows-Sysmon/Operational | 1, 3, 4, 6, 8, 10, 11, 17, 18, 20, 22, 25 | optional, see below |
+
+Reading the Security and Sysmon logs needs administrator rights: this is why the patrol is a service.
+
+### Sysmon (optional)
+
+[Sysmon](https://learn.microsoft.com/sysinternals/downloads/sysmon) is a free Microsoft tool that records more
+than Windows does. With it Pawlice also sees: which program reads the memory of the Windows password keeper
+(event 10), code injected into another program (8, 25), network connections and name look-ups by program
+(3, 22), drivers loaded (6), files created (11) and named pipes (17, 18). Setup can download it from Microsoft
+and install it with the configuration in `setup/sysmon.xml`. If Sysmon is already installed with your own
+configuration, Pawlice reads what that configuration records.
+
+### Registry, folders and tasks (state watches)
+
+Every few seconds the service compares a list of places with what it remembered: the Run and RunOnce keys,
+the Startup folders, scheduled tasks, Winlogon, debugger hijacks, services, Defender and firewall settings,
+User Account Control, Remote Desktop, the Run-box history, forced browser extensions, and more. The list is in
+the table below (kind "watch"); `pawlice docs <ID>` prints the exact keys.
+
+A key that does not exist is different from a key that cannot be read; a place seen for the first time is
+learned silently.
+
+### In your session (the agent)
+
+- The clipboard: a command placed there by a web page (the "fake CAPTCHA" trick) is caught before you paste it.
+- The Downloads folder: programs disguised as documents, risky file types.
+
+## What setup changes in Windows
+
+All of it optional (Customize) and undone at uninstall:
+
+- recording of program starts with their command line (audit policy "Process Creation" and
+  `ProcessCreationIncludeCmdLine_Enabled`);
+- PowerShell script block logging (`EnableScriptBlockLogging`);
+- Sysmon, if you ask for it.
+
+## Remedies on Windows
+
+Stop a program and everything it started; remove a new registry value or put the old one back; move a file to
+quarantine; switch off a scheduled task or a service; lock an account; empty the clipboard.
+
+## Limits specific to Windows
+
+- The exe is not code-signed yet: SmartScreen warns on first run and Windows Defender may remove it. See
+  "If Windows Defender removes it" in the main README.
+- Without Sysmon, reading of browser password files or of the Windows password keeper's memory by a *program*
+  is not seen; only commands that do it are.
+- A command typed twice in a row in the Run box is reported once (Windows only reorders its history).
+
+## Commands
+
+```
+pawlice.exe                 setup window
+pawlice.exe demo 4          one sample alert (1-4)
+pawlice.exe debug 60        run the detections in this window for 60 s and print alerts
+pawlice.exe notebook        what he has seen
+pawlice.exe docs list       every detection          (output is printed in the terminal you started it from;
+pawlice.exe docs CF-RUN     one detection in depth    add "| more" if the prompt comes back before the text)
+pawlice.exe try "mshta https://example.invalid/x"
+pawlice.exe rules new       start your own rules (administrator terminal)
+```
+
+## Every detection on Windows
+
+Generated with `pawlice docs list windows md`. Details of one: `pawlice docs <ID>`.
+
+| ID | Kind | Score | ATT&CK | What the cat says |
+|---|---|---|---|---|
+| `ACCT-ADMIN` | rule | 80 | T1098 | Someone was given administrator powers |
+| `ACCT-BUILTIN-ON` | rule | 70 | T1078.001 | A hidden built-in account was switched on |
+| `ACCT-NEW` | rule | 65 | T1136.001 | A new user account was created on this PC |
+| `ACCT-PWRESET` | rule | 45 | T1098 | An account password was reset by someone else |
+| `ACCT-RDPGROUP` | rule | 70 | T1098 | An account was allowed to connect remotely |
+| `ACTIVE-SETUP` | watch | 15 | T1547.014 | A program was set to run once for every user |
+| `APPCERT` | watch | 85 | T1546.009 | A component was set to load into every program |
+| `APPINIT` | watch | 80 | T1546.010 | A component was set to load into every program |
+| `AUDIT-OFF` | rule | 70 | T1562.002 | Windows' security recording was turned down |
+| `AV-EXCL` | rule | 75 | T1562.001 | A blind spot was added to Windows Defender |
+| `AV-OFF` | rule | 88 | T1562.001 | Something tried to turn off Windows Defender |
+| `BITS-ODD` | rule | 65 | T1197 | A background download from an unusual place started |
+| `BOOT-EXEC` | watch | 80 | T1547 | A program was set to run before Windows even starts |
+| `BOOT-TAMPER` | rule | 80 | T1562.009 | Windows' start-up safety settings were changed |
+| `BROWSER-CREDS` | rule | 82 | T1555.003 | Something is reading the passwords saved in your browser |
+| `CF-LURE` | rule | 95 | T1204.004 | This is the fake "I'm not a robot" trick! |
+| `CF-RUN` | rule | 72 | T1204.004 | A risky command was run from the Run box |
+| `CLIP-CMD` | rule | 64 | T1204.004 | Careful with what you just copied |
+| `CMD-AUTORUN` | watch | 70 | T1546 | A command was attached to every Command Prompt |
+| `CRED-LSASS` | rule | 95 | T1003.001 | Someone is stealing passwords from Windows' memory! |
+| `CRED-SAM` | rule | 95 | T1003.002 | Someone is copying the Windows password database! |
+| `CRED-VAULT` | rule | 68 | T1555.004 | Something looked into the Windows password vault |
+| `CURL-PIPE` | rule | 75 | T1105 | Something was downloaded and run in one go |
+| `DEF-EXCLUSION` | rule | 75 | T1562.001 | A blind spot was added to Windows Defender |
+| `DEF-FAILED` | rule | 95 | T1204 | Windows Defender found a threat but could not remove it |
+| `DEF-FOUND` | rule | 82 | T1204 | Windows Defender caught something nasty |
+| `DEF-POLICY` | watch | 90 | T1562.001 | Your antivirus was switched off in Windows' settings |
+| `DEF-RT-OFF` | rule | 85 | T1562.001 | Your antivirus protection was switched off |
+| `DEF-TAMPER` | rule | 65 | T1562.001 | Something tried to change your antivirus settings and was blocked |
+| `DL-DOUBLE` | rule | 78 | T1036.007 | You downloaded a program disguised as a document |
+| `DL-RISKY` | rule | 40 | T1204.002 | You downloaded a type of file attackers love |
+| `DOUBLE-EXT` | rule | 80 | T1036.007 | A program disguised as a document was started |
+| `EXFIL-SITE` | rule | 70 | T1567 | A command talks to a site often used to sneak data out |
+| `EXFIL-TOOL` | rule | 65 | T1567.002 | A tool is copying lots of files to the cloud |
+| `EXT-FORCE` | watch | 65 | T1176 | A browser extension was force-installed |
+| `FW-OFF` | rule | 80 | T1562.004 | The Windows firewall was switched off |
+| `FW-REG` | watch | 80 | T1562.004 | The Windows firewall was switched off |
+| `HACKTOOL` | rule | 95 | T1588.002 | A known hacking tool was used on this PC |
+| `HIST-CLEAR` | rule | 55 | T1070.003 | The command history was erased |
+| `HOSTS` | watch | 55 | T1565.001 | Your PC's address book for websites was edited |
+| `IFEO` | watch | 80 | T1546.012 | A program was rigged to launch something else |
+| `ISO-MOUNT` | rule | 45 | T1553.005 | A disk image file was opened |
+| `KEYLOG` | rule | 82 | T1056.001 | Something may be recording your keyboard |
+| `LOCKOUT` | watch | 80 | T1112 | A Windows repair tool was disabled |
+| `LOG-104` | rule | 78 | T1070.001 | A Windows activity log was erased |
+| `LOG-1102` | rule | 85 | T1070.001 | The Windows security log was just erased |
+| `LOG-CLEAR` | rule | 85 | T1070.001 | Someone is erasing Windows' activity logs |
+| `LOGON-BRUTE` | rule | 70 | T1110 | Someone is guessing passwords on this PC |
+| `LOGON-RDP` | rule | 60 | T1021.001 | Someone signed in to this PC remotely |
+| `LOGON-SCRIPT` | watch | 80 | T1037.001 | A script was set to run at every login |
+| `LOL-BITS` | rule | 65 | T1197 | A background download was started by hand (BITS) |
+| `LOL-CERTUTIL` | rule | 78 | T1105 | A Windows tool was used to download or unpack a hidden file (certutil) |
+| `LOL-DEVTOOLS` | rule | 58 | T1218 | A developer tool was used to run something unusual |
+| `LOL-MSHTA` | rule | 85 | T1218.005 | A Windows tool ran code from the internet (mshta) |
+| `LOL-MSIEXEC` | rule | 78 | T1218.007 | A program was installed straight from the internet |
+| `LOL-REGSVR32` | rule | 85 | T1218.010 | A Windows tool ran code from the internet (regsvr32) |
+| `LOL-RUNDLL32` | rule | 72 | T1218.011 | A Windows tool was used in an unusual way (rundll32) |
+| `LOL-WMIC` | rule | 62 | T1047 | A program was launched in a roundabout way (WMI) |
+| `LSA-PKG` | watch | 85 | T1547.005 | A component was added to Windows' password handling |
+| `LSA-PROT` | watch | 75 | T1562.001 | The lock on Windows' password keeper was removed |
+| `MASQ-SYS` | rule | 85 | T1036.005 | An impostor is using the name of a Windows system program |
+| `MIC-CAM` | rule | 60 | T1123 | A script is trying to use your microphone or camera |
+| `MINER` | rule | 85 | T1496 | Your PC may be mining cryptocurrency for someone else |
+| `NETSH-HELPER` | watch | 75 | T1546.007 | A component was plugged into a Windows network tool |
+| `NEW-ADMIN` | rule | 72 | T1136.001 | A new user account or administrator was created by command |
+| `OFFICE-CHILD` | rule | 90 | T1566.001 | A document just launched a command |
+| `OFFICE-TEST` | watch | 85 | T1137.002 | A hidden add-on was attached to Microsoft Office |
+| `PIPE-GETSYSTEM` | rule | 90 | T1134.001 | Something is trying to become the all-powerful SYSTEM user |
+| `PORTPROXY` | rule | 62 | T1090 | Your PC was set up to relay network traffic |
+| `PROXY` | watch | 50 | T1090 | Your internet traffic was redirected through a proxy |
+| `PS-AMSI` | rule | 90 | T1562.001 | Something tried to blind your antivirus |
+| `PS-CRADLE` | rule | 80 | T1059.001 | A command downloaded code from the internet and ran it right away |
+| `PS-DOWNGRADE` | rule | 60 | T1562.010 | An old, unmonitored version of PowerShell was requested |
+| `PS-ENC` | rule | 55 | T1027.010 | A scrambled PowerShell command just ran |
+| `PS-HIDDEN-WEB` | rule | 70 | T1564.003 | A hidden PowerShell window is talking to the internet |
+| `PS-INJECT` | rule | 78 | T1055 | A script is trying to inject code into memory |
+| `PS-OBFUSC` | rule | 55 | T1027 | A deliberately unreadable script just ran |
+| `PS-REFLECT` | rule | 65 | T1620 | A program was loaded straight from memory |
+| `PSLOG-OFF` | watch | 65 | T1562.002 | PowerShell recording was switched off |
+| `PW-SEARCH` | rule | 45 | T1552.001 | Something searched your files for passwords |
+| `RANSOM-BACKUP` | rule | 96 | T1490 | Your backups are being deleted! |
+| `RDP-ON` | watch | 65 | T1021.001 | Remote Desktop was turned on |
+| `RECON` | rule | 50 | T1082 | Something is exploring your computer |
+| `REMOTE-ADMIN` | watch | 65 | T1112 | Remote administration of this PC was unlocked |
+| `REMOTE-ON` | rule | 65 | T1021 | Remote access to this PC was switched on by command |
+| `RENAMED-TOOL` | rule | 82 | T1036.003 | A Windows tool is running under a fake name |
+| `REVSHELL` | rule | 88 | T1059.001 | This looks like a remote-control backdoor |
+| `RMM` | rule | 50 | T1219 | A remote-control program just started |
+| `ROOT-CERT` | rule | 70 | T1553.004 | A new 'trusted authority' certificate was installed by command |
+| `ROOT-CERT-REG` | watch | 65 | T1553.004 | A new 'trusted authority' certificate was installed |
+| `RUN-KEY` | watch | 35 | T1547.001 | A program signed up to start with Windows |
+| `RUN-ODDTOOL` | rule | 45 | T1204.004 | An unusual Windows tool was started from the Run box |
+| `RUNKEY-CMD` | rule | 50 | T1547.001 | A command added a program to Windows start-up |
+| `RUNMRU` | watch | varies |  |  |
+| `SCREENSAVER` | watch | 60 | T1546.002 | Your screensaver was replaced by an unknown program |
+| `SCREENSHOT` | rule | 55 | T1113 | A script took a picture of your screen |
+| `SCRIPT-TEMP` | rule | 62 | T1059.005 | A script file was run from a suspicious folder |
+| `SMARTSCREEN` | watch | 70 | T1562.001 | The download safety check was switched off |
+| `SSH-PROXY` | rule | 75 | T1218 | A hidden command was smuggled through a trusted tool |
+| `STARTUP-DIR` | watch | 40 | T1547.001 | Something was dropped in your Startup folder |
+| `STARTUP-DROP` | rule | 55 | T1547.001 | A script put something in your Startup folder |
+| `STICKY-SWAP` | rule | 92 | T1546.008 | A backdoor was planted on the login screen |
+| `SVC-NEW` | rule | 45 | T1543.003 | A new background service was installed |
+| `SVC-OFF` | watch | 85 | T1562.001 | A Windows protection service was disabled |
+| `SYS-DNS-LOL` | rule | 60 | T1071 | A command-line tool contacted a site attackers like |
+| `SYS-DNS-MINER` | rule | 78 | T1496 | Your PC contacted a crypto-mining service |
+| `SYS-DOUBLEEXT` | rule | 65 | T1036.007 | A program disguised as a document appeared |
+| `SYS-DRIVER` | rule | 80 | T1068 | An unsigned driver was loaded into Windows |
+| `SYS-DUMPFILE` | rule | 92 | T1003 | A copy of Windows' password store was written to disk |
+| `SYS-LOLNET` | rule | 65 | T1218 | A Windows tool that shouldn't use the internet just did |
+| `SYS-LSASS-READ` | rule | 90 | T1003.001 | A program is reading Windows' password memory |
+| `SYS-PIPE` | rule | 90 | T1570 | The fingerprint of a known attack tool was seen |
+| `SYS-RANSOMNOTE` | rule | 90 | T1486 | A ransom note may have been dropped on your PC |
+| `SYS-STOPPED` | rule | 70 | T1562.001 | The Sysmon watchdog was stopped |
+| `SYS-TAMPER` | rule | 78 | T1055.012 | A program was swapped for another one while starting |
+| `SYS-THREAD` | rule | 72 | T1055 | A program injected code into another program |
+| `SYS-THREAD-LSASS` | rule | 95 | T1055 | A program injected code into Windows' password keeper |
+| `SYS-WMI` | rule | 85 | T1546.003 | A hidden trigger was planted in Windows (WMI) |
+| `TASK` | watch | 30 | T1053.005 | A new scheduled task was created |
+| `TASK-SUS` | rule | 72 | T1053.005 | A suspicious scheduled task was created |
+| `TUNNEL` | rule | 60 | T1572 | A tunnel to the internet was opened from your PC |
+| `UAC-BYPASS` | rule | 85 | T1548.002 | Something is trying to get administrator rights without asking you |
+| `UAC-HIJACK` | watch | 90 | T1548.002 | Something is trying to get administrator rights without asking you |
+| `UAC-OFF` | watch | 80 | T1548.002 | The 'Do you want to allow this app?' protection was weakened |
+| `USER-LOAD` | watch | 75 | T1547.001 | A program was hidden in an old start-up setting |
+| `WDIGEST` | watch | 90 | T1003.001 | Windows was told to keep your password in plain text |
+| `WIFI-PW` | rule | 62 | T1552.001 | Your saved Wi-Fi passwords were displayed |
+| `WINLOGON` | watch | 85 | T1547.004 | The Windows login sequence was modified |
+| `WMI-PERSIST` | rule | 78 | T1546.003 | A hidden trigger was planted in Windows (WMI) |
+| `WMI-SUB` | rule | 80 | T1546.003 | A hidden trigger was planted in Windows (WMI) |
+| `WU-OFF` | watch | 50 | T1562 | Automatic Windows updates were turned off |
+| `ZIP-RUN` | rule | 45 | T1204.002 | A program was run straight from inside a zip file |

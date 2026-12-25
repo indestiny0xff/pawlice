@@ -15,26 +15,58 @@ const defaultCooldown = 45 * time.Second
 
 // Engine scores events. It is safe for concurrent use.
 type Engine struct {
-	mu    sync.Mutex
-	last  map[string]time.Time
-	hits  map[string][]time.Time
-	recon map[string]time.Time
-	seq   int
-	Now   func() time.Time
+	os      string // "windows", "linux" or "darwin"
+	rules   []Rule
+	text    []Rule
+	amps    []amp
+	ampRes  []*regexp.Regexp
+	tools   map[string]string
+	ncustom int // how many of the last rules are the user's own
+	mu      sync.Mutex
+	last    map[string]time.Time
+	hits    map[string][]time.Time
+	recon   map[string]time.Time
+	seq     int
+	Now     func() time.Time
 }
 
-// NewEngine returns a ready engine.
-func NewEngine() *Engine {
+// NewEngine returns a ready engine with the Windows rules.
+func NewEngine() *Engine { return NewEngineFor("windows") }
+
+// Unix reports whether the engine uses the Linux or Mac rules.
+func (e *Engine) Unix() bool { return e.os != "windows" }
+
+// Count returns how many rules the engine has loaded.
+func (e *Engine) Count() int { return len(e.rules) }
+
+// NewEngineFor returns an engine loaded with the rules of one operating
+// system: "windows", "linux" or "darwin".
+func NewEngineFor(os string) *Engine {
+	e := newEngine()
+	e.os = os
+	switch os {
+	case "linux", "darwin":
+		e.rules, e.text, e.amps, e.tools = RulesFor(os), UnixTextFor(os), unixAmplifiers, map[string]string{}
+	default:
+		e.os, e.rules, e.text, e.amps, e.tools = "windows", All, TextRules, amplifiers, reconTools
+	}
+	for _, a := range e.amps {
+		e.ampRes = append(e.ampRes, re(a.re))
+	}
+	return e
+}
+
+func newEngine() *Engine {
 	return &Engine{last: map[string]time.Time{}, hits: map[string][]time.Time{}, recon: map[string]time.Time{}, Now: time.Now}
 }
 
 var (
+	reUnixB64  = regexp.MustCompile(`(?i)(?:echo|printf)\s+(?:-[ne]+\s+)?["']?([A-Za-z0-9+/]{24,}={0,2})["']?\s*\|\s*base64\s+(?:-d|-D|--decode)`)
 	reEnc      = regexp.MustCompile(`(?i)-e(?:nc|ncodedcommand|c)?\s+["']?([A-Za-z0-9+/]{24,}={0,2})`)
 	reB64      = regexp.MustCompile(`(?i)frombase64string\(\s*["']([A-Za-z0-9+/]{24,}={0,2})["']`)
 	deobf      = strings.NewReplacer("^", "", "`", "", "'+'", "", `"+"`, "", "' + '", "", `" + "`, "")
-	reSelf     = regexp.MustCompile(`(?i)\\pawlice\\pawlice\.exe|\\pawlice\.exe["']?\s+(agent|service)\b`)
+	reSelf     = regexp.MustCompile(`(?i)\\pawlice\\pawlice\.exe|\\pawlice\.exe["']?\s+(agent|service)\b|(^|/)pawlice\s+(agent|service|debug|install|uninstall)\b|^/(opt|usr/local)/pawlice/`)
 	reTmpl     = regexp.MustCompile(`\{([^{}]+)\}`)
-	ampRes     []*regexp.Regexp
 	reconTools = map[string]string{"whoami": "whoami", "systeminfo": "systeminfo", "ipconfig": "ipconfig", "net": "net", "net1": "net",
 		"nltest": "nltest", "tasklist": "tasklist", "quser": "quser", "qwinsta": "quser", "arp": "arp", "route": "route",
 		"netstat": "netstat", "nslookup": "nslookup", "hostname": "hostname", "cmdkey": "cmdkey", "driverquery": "driverquery"}
@@ -47,12 +79,6 @@ var (
 	reCScript  = re(`\.(vbs|vbe|js|jse|wsf|bat|cmd|ps1|hta|scr|pif)\b`)
 	reCTrusted = re(`^\s*["']?(c:\\(program files( \(x86\))?|windows)\\|%programfiles|%systemroot%|%windir%)`)
 )
-
-func init() {
-	for _, a := range amplifiers {
-		ampRes = append(ampRes, re(a.re))
-	}
-}
 
 func decodeB64(s string) string {
 	raw, err := base64.StdEncoding.DecodeString(s)
@@ -100,7 +126,7 @@ func Expand(text string) (full, decoded string) {
 	full = text
 	for depth := 0; depth < 3; depth++ {
 		found := ""
-		for _, rx := range []*regexp.Regexp{reEnc, reB64} {
+		for _, rx := range []*regexp.Regexp{reEnc, reB64, reUnixB64} {
 			for _, m := range rx.FindAllStringSubmatch(text, 4) {
 				if d := decodeB64(m[1]); d != "" {
 					found += d + "\n"
@@ -164,7 +190,7 @@ func (e *Engine) threshold(r *Rule, now time.Time) bool {
 func (e *Engine) reconHit(ev *Event, now time.Time) bool {
 	img := strings.ToLower(ev.F("image"))
 	base := strings.TrimSuffix(img[strings.LastIndexAny(img, `\/`)+1:], ".exe")
-	tool, ok := reconTools[base]
+	tool, ok := e.tools[base]
 	if !ok {
 		return false
 	}
@@ -200,8 +226,9 @@ func (e *Engine) Evaluate(ev *Event) *Alert {
 	now := e.Now()
 
 	var hits []hit
-	for i := range All {
-		r := &All[i]
+	all := e.rules
+	for i := range all {
+		r := &all[i]
 		if !r.matches(ev, text) {
 			continue
 		}
@@ -235,10 +262,10 @@ func (e *Engine) Evaluate(ev *Event) *Alert {
 		}
 	}
 	if top.r.IsText {
-		for i, a := range ampRes {
+		for i, a := range e.ampRes {
 			if a.MatchString(text) {
 				score += 4
-				also = append(also, "It also tried to stay unseen ("+amplifiers[i].what+")")
+				also = append(also, "It also tried to stay unseen ("+e.amps[i].what+")")
 			}
 		}
 	}
@@ -284,6 +311,10 @@ func (e *Engine) Evaluate(ev *Event) *Alert {
 		}
 		a.Explain = "A command just landed in your clipboard. " + a.Explain + " Scam pages (fake \"I'm not a robot\" checks) copy commands like this for you and then ask you to paste them."
 		a.Advice = "Don't paste it into the Run box (Win+R), PowerShell or a terminal. Close the page that asked you to."
+		if e.Unix() {
+			a.Explain = "A command just landed in your clipboard. " + fill(top.r.Explain, ev) + " Scam pages (fake \"I'm not a robot\" checks, fake fixes) copy commands like this for you and then ask you to paste them into a terminal."
+			a.Advice = "Don't paste it into a terminal. Close the page that asked you to."
+		}
 	case KindRunMRU:
 		if !strings.HasPrefix(top.r.ID, "CF-") {
 			a.Explain += " It was typed or pasted into the Run box (Win+R) or the Explorer address bar, which is exactly what scam pages ask people to do (the trick is called ClickFix)."
@@ -295,8 +326,11 @@ func (e *Engine) Evaluate(ev *Event) *Alert {
 
 // judge looks at free text (a registry value, a task action...) and says how
 // suspicious the thing it points to is.
-func judge(base int, text string) (int, []string) {
+func (e *Engine) judge(base int, text string) (int, []string) {
 	full, _ := Expand(text)
+	if e.Unix() {
+		return e.judgeUnix(base, text, full)
+	}
 	s := base
 	var why []string
 	lol := reCLol.MatchString(full)
@@ -322,8 +356,8 @@ func judge(base int, text string) (int, []string) {
 		s -= 15
 	}
 	best := 0
-	for i := range TextRules {
-		r := &TextRules[i]
+	for i := range e.text {
+		r := &e.text[i]
 		if r.matchesText(full) && r.Score > best {
 			best = r.Score
 			why = append([]string{r.Title}, why...)
@@ -351,6 +385,10 @@ func judge(base int, text string) (int, []string) {
 // EvaluateChange scores a difference found by a watch.
 func (e *Engine) EvaluateChange(c *Change) *Alert {
 	w := c.Watch
+	sep := `\`
+	if e.Unix() {
+		sep = "/"
+	}
 	if w.Kind != "" {
 		if c.Deleted || strings.EqualFold(c.Name, "MRUList") || c.New == "" {
 			return nil
@@ -367,6 +405,9 @@ func (e *Engine) EvaluateChange(c *Change) *Alert {
 	switch w.Type {
 	case WDir:
 		content = c.Name + " " + c.Detail
+		if e.Unix() {
+			content = c.Detail
+		}
 	case WTasks:
 		content = c.Detail
 	case WRegSubkeys:
@@ -381,7 +422,7 @@ func (e *Engine) EvaluateChange(c *Change) *Alert {
 	}
 	var also []string
 	if w.Content {
-		score, also = judge(score, content)
+		score, also = e.judge(score, content)
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -391,7 +432,7 @@ func (e *Engine) EvaluateChange(c *Change) *Alert {
 	switch w.Type {
 	case WDir:
 		a.Source = "Folder watch"
-		a.Evidence = clip(c.Scope+`\`+c.Name, 200)
+		a.Evidence = clip(c.Scope+sep+c.Name, 200)
 		if c.Detail != "" {
 			a.Evidence += "  ⇒ " + clip(c.Detail, 200)
 		}
@@ -410,7 +451,10 @@ func (e *Engine) EvaluateChange(c *Change) *Alert {
 			a.Evidence = clip(c.Name+" = "+c.New, 300) + "   in " + clip(prettyKey(c.Scope), 140)
 		}
 	}
-	a.Fix = fixForChange(c, a.Level)
+	a.Fix = fixForChange(c, a.Level, e.Unix())
+	if e.Unix() && w.Type != WDir && w.Type != WFile {
+		a.Source = "File watch"
+	}
 	return a
 }
 

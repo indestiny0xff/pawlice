@@ -20,8 +20,7 @@ const (
 	Name        = "Pawlice"
 	CatName     = "Officer Whiskers"
 	ServiceName = "Pawlice"
-	ExeName     = "pawlice.exe"
-	Version     = "0.2.0"
+	Version     = "0.3.0"
 )
 
 func env(name, def string) string {
@@ -31,23 +30,17 @@ func env(name, def string) string {
 	return def
 }
 
-// InstallDir is where the program lives once installed.
-func InstallDir() string { return filepath.Join(env("ProgramFiles", `C:\Program Files`), Name) }
-
 // InstalledExe is the installed program.
 func InstalledExe() string { return filepath.Join(InstallDir(), ExeName) }
-
-// DataDir is the machine-wide data folder (written by the service only).
-func DataDir() string { return filepath.Join(env("ProgramData", `C:\ProgramData`), Name) }
-
-// UserDir is the per-user data folder.
-func UserDir() string { return filepath.Join(env("LOCALAPPDATA", os.TempDir()), Name) }
 
 func AlertsFile() string     { return filepath.Join(DataDir(), "alerts.jsonl") }
 func StateFile() string      { return filepath.Join(DataDir(), "state.json") }
 func ConfigFile() string     { return filepath.Join(DataDir(), "config.json") }
 func LogFile() string        { return filepath.Join(DataDir(), "pawlice.log") }
 func UserAlertsFile() string { return filepath.Join(UserDir(), "alerts.jsonl") }
+
+// CustomRulesFile is where the user's own rules live (administrator-writable only).
+func CustomRulesFile() string { return filepath.Join(DataDir(), "rules.json") }
 
 // RequestsDir is where the cat drops "yes, fix it" notes for the service.
 func RequestsDir() string { return filepath.Join(DataDir(), "requests") }
@@ -78,6 +71,11 @@ type Config struct {
 	Clipboard   bool `json:"clipboard"`   // commands landing in the clipboard
 	Downloads   bool `json:"downloads"`   // risky files in Downloads
 
+	// Linux and Mac.
+	Commands bool `json:"commands"` // commands and programs as they start
+	Secrets  bool `json:"secrets"`  // who opens browser passwords, wallets and keys (Linux)
+	Ransom   bool `json:"ransom"`   // bait files and mass renames among the documents
+
 	// Extra Windows logging switched on by setup.
 	ProcAudit     bool `json:"procAudit"`   // "a program started" + its command line
 	ScriptBlock   bool `json:"scriptBlock"` // PowerShell script recording
@@ -95,7 +93,8 @@ type Config struct {
 // DefaultConfig is the one-click install: everything on.
 func DefaultConfig() Config {
 	return Config{RunBox: true, Startup: true, Settings: true, SecurityLog: true, PowerShell: true, Defender: true,
-		Sysmon: true, Clipboard: true, Downloads: true, ProcAudit: true, ScriptBlock: true, InstallSysmon: true}
+		Sysmon: true, Clipboard: true, Downloads: true, ProcAudit: true, ScriptBlock: true, InstallSysmon: true,
+		Commands: true, Secrets: true, Ransom: true}
 }
 
 // LoadConfig reads the saved configuration (defaults if there is none).

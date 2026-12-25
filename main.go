@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 
+	"pawlice/cli"
 	"pawlice/core"
 	"pawlice/guard"
 	"pawlice/ui"
@@ -74,11 +75,20 @@ func main() {
 		if err := ui.RenderSamples(arg, 2); err != nil {
 			fmt.Println(err)
 		}
+	case "docs":
+		attachConsole()
+		os.Exit(cli.Docs(os.Args[2:]))
+	case "rules":
+		attachConsole()
+		os.Exit(cli.Rules(os.Args[2:]))
+	case "try":
+		attachConsole()
+		os.Exit(cli.Try(os.Args[2:]))
 	case "version":
 		attachConsole()
 		fmt.Println(core.Name, core.Version)
 	default:
 		attachConsole()
-		fmt.Println("usage: pawlice [setup | agent | notebook | demo [1-4] | debug [seconds] | uninstall | version]")
+		fmt.Println("usage: pawlice [setup | notebook | demo [1-4] | debug [seconds] | docs | rules | try <command> | uninstall | version]")
 	}
 }

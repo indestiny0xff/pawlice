@@ -55,11 +55,27 @@ func fixFor(r *Rule, e *Event, level int) *Fix {
 }
 
 // fixForChange is the remedy for something a watch found.
-func fixForChange(c *Change, level int) *Fix {
+func fixForChange(c *Change, level int, unix bool) *Fix {
 	if level < LevelCurious {
 		return nil
 	}
 	w := c.Watch
+	if unix {
+		switch {
+		case w.Fix == "none" || c.Deleted:
+			return nil
+		case w.Fix == "user":
+			if n, _, ok := strings.Cut(c.New, ":"); ok && n != "" && n != "root" {
+				return &Fix{Kind: FixUserOff, Question: "Want me to lock this account?", Target: n}
+			}
+			return nil
+		case w.Type == WDir:
+			return &Fix{Kind: FixQuarantine, Question: "Want me to lock this file away?", Target: c.Scope + "/" + c.Name}
+		case w.Type == WFile:
+			return &Fix{Kind: FixLineDel, Question: "Want me to remove it?", Target: c.Scope, Arg: c.New}
+		}
+		return nil
+	}
 	const undo = "Want me to undo it?"
 	switch w.Type {
 	case WRegValues, WRegNamed, WRegSubVal:
