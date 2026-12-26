@@ -9,8 +9,9 @@ You can add rules without rebuilding Pawlice. They live in one file:
 | macOS | `/Library/Application Support/Pawlice/rules.json` |
 
 `pawlice rules path` prints it. Only an administrator can write there. This is on purpose: otherwise a bad
-program running as you could plant a rule or break the file. Your rules are *added* to the built-in ones; they
-cannot switch a built-in rule off.
+program running as you could plant a rule or break the file. Your rules are *added* to the built-in ones.
+To quiet a built-in rule, use an exception or switch the rule off: see [allow-list.md](allow-list.md).
+To delete one of your own rules: `pawlice rules remove <its id>`.
 
 ## Quick start
 

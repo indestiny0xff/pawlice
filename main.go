@@ -84,11 +84,14 @@ func main() {
 	case "try":
 		attachConsole()
 		os.Exit(cli.Try(os.Args[2:]))
+	case "allow", "whitelist":
+		attachConsole()
+		os.Exit(cli.Allow(os.Args[2:]))
 	case "version":
 		attachConsole()
 		fmt.Println(core.Name, core.Version)
 	default:
 		attachConsole()
-		fmt.Println("usage: pawlice [setup | notebook | demo [1-4] | debug [seconds] | docs | rules | try <command> | uninstall | version]")
+		fmt.Println("usage: pawlice [setup | notebook | demo [1-4] | debug [seconds] | docs | rules | allow | try <command> | uninstall | version]")
 	}
 }

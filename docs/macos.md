@@ -84,8 +84,8 @@ The clipboard (`pbpaste`) and the Downloads folder.
 
 ## The cat window
 
-A standard macOS dialog with the cat's picture, the explanation and Yes / No buttons (shown through
-`osascript`). It is simpler than the drawn window of Windows and Linux.
+A standard macOS dialog with the cat's picture, the explanation and Yes / No / Always allow buttons (shown
+through `osascript`). "Always allow" is never the default button. It is simpler than the drawn window of Windows and Linux.
 
 ## Remedies on macOS
 

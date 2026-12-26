@@ -31,6 +31,7 @@ type agent struct {
 	current *rules.Alert
 	paused  time.Time
 	demo    bool
+	mine    map[string]bool // alerts raised by the cat itself (clipboard, Downloads)
 	nid     notifyIconData
 }
 
@@ -71,7 +72,8 @@ func RunAgent(demo int) {
 		}
 	}
 	Init()
-	a := &agent{overlay: NewOverlay(), engine: rules.NewEngine(), cfg: core.LoadConfig()}
+	a := &agent{overlay: NewOverlay(), engine: rules.NewEngine(), cfg: core.LoadConfig(), mine: map[string]bool{}}
+	go a.engine.FollowAllow(make(chan struct{}), func(string, ...any) {}, core.AllowFile(), core.UserAllowFile())
 	go a.engine.FollowCustom(core.CustomRulesFile(), make(chan struct{}), func(string, ...any) {})
 	a.overlay.OnChoice = a.choice
 	mainExtra = a.mainMsg
@@ -115,6 +117,7 @@ func (a *agent) follow() {
 }
 
 func (a *agent) local(al *rules.Alert) {
+	a.mine[al.ID] = true
 	_ = core.AppendAlert(core.UserAlertsFile(), al)
 	a.push(al)
 }
@@ -149,6 +152,11 @@ func (a *agent) next() {
 func (a *agent) choice(c int) {
 	al := a.current
 	a.current = nil
+	if c == ChoiceAllow {
+		if r := allowChoice(al, al != nil && a.mine[al.ID]); r != nil {
+			a.queue = append([]*rules.Alert{r}, a.queue...)
+		}
+	}
 	if c == ChoiceYes && al != nil && al.Fix != nil {
 		f := al.Fix
 		switch {

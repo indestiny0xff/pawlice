@@ -55,6 +55,7 @@ type Alert struct {
 	Source   string    `json:"source,omitempty"`
 	Also     []string  `json:"also,omitempty"`
 	Fix      *Fix      `json:"fix,omitempty"`
+	Allow    *Allow    `json:"allow,omitempty"` // the exception the cat can offer ("Always allow")
 }
 
 // Levels: 0 = only written in the notebook, 1..4 = the cat shows up.

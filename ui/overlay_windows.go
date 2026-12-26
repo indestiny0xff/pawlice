@@ -11,13 +11,6 @@ import (
 	"pawlice/rules"
 )
 
-// Choices the user can make on an alert.
-const (
-	ChoiceDismiss = iota // clicked the cat
-	ChoiceYes
-	ChoiceNo
-)
-
 // Overlay is the cat on the screen: a borderless, always-on-top, transparent
 // window in the bottom-right corner. It never takes keyboard focus.
 type Overlay struct {
@@ -139,6 +132,8 @@ func (o *Overlay) hit(x, y int) int {
 		return ChoiceYes
 	case !o.scene.No.Empty() && p.In(o.scene.No):
 		return ChoiceNo
+	case !o.scene.Allow.Empty() && p.In(o.scene.Allow):
+		return ChoiceAllow
 	case p.In(o.scene.Cat):
 		return ChoiceDismiss
 	}

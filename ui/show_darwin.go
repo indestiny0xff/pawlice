@@ -12,15 +12,21 @@ import (
 
 // On macOS the cat speaks through a standard system dialog, with his face as
 // the icon. The dialog stays until it is answered.
-func showAlert(al *rules.Alert, more int) bool {
+func showAlert(al *rules.Alert, more int) int {
 	title := core.Name + " - " + core.CatName
 	if more > 0 {
 		title += "  (+" + itoa(more) + " more)"
 	}
 	text := al.Title + "\n\n" + AlertText(al)
+	// A system dialog takes at most three buttons. "Always allow" is never the default one.
 	buttons, def := `{"OK"}`, "OK"
-	if al.Fix != nil {
+	switch {
+	case al.Fix != nil && al.Allow != nil:
+		buttons, def = `{"Always allow", "No", "Yes"}`, "No"
+	case al.Fix != nil:
 		buttons, def = `{"No", "Yes"}`, "No"
+	case al.Allow != nil:
+		buttons = `{"Always allow", "OK"}`
 	}
 	run := func(icon string) (string, error) {
 		args := []string{"-e", "on run argv",
@@ -37,7 +43,15 @@ func showAlert(al *rules.Alert, more int) bool {
 		}
 		out, _ = run(icon)
 	}
-	return strings.Contains(out, "button returned:Yes")
+	switch {
+	case strings.Contains(out, "button returned:Yes"):
+		return ChoiceYes
+	case strings.Contains(out, "button returned:Always allow"):
+		return ChoiceAllow
+	case strings.Contains(out, "button returned:No"):
+		return ChoiceNo
+	}
+	return ChoiceDismiss
 }
 
 func readClipboard() string {

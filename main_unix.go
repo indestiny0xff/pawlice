@@ -26,6 +26,7 @@ func usage() {
 	fmt.Println("  pawlice demo [1-4]           see his moods, nothing gets installed")
 	fmt.Println("  pawlice debug [seconds]      run the detections here and print what he sees")
 	fmt.Println("  pawlice docs                 understand the rules, write your own, try a command against them")
+	fmt.Println("  pawlice allow                the allow list: what he stays quiet about (list, add, remove)")
 	fmt.Println()
 	fmt.Println("To choose what he watches, add any of these to 'install':")
 	for _, o := range setup.Options {
@@ -104,6 +105,8 @@ func main() {
 		os.Exit(cli.Rules(os.Args[2:]))
 	case "try":
 		os.Exit(cli.Try(os.Args[2:]))
+	case "allow", "whitelist":
+		os.Exit(cli.Allow(os.Args[2:]))
 	case "version":
 		fmt.Println(core.Name, core.Version)
 	default:

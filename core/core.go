@@ -20,7 +20,7 @@ const (
 	Name        = "Pawlice"
 	CatName     = "Officer Whiskers"
 	ServiceName = "Pawlice"
-	Version     = "0.3.0"
+	Version     = "0.4.0"
 )
 
 func env(name, def string) string {
@@ -41,6 +41,14 @@ func UserAlertsFile() string { return filepath.Join(UserDir(), "alerts.jsonl") }
 
 // CustomRulesFile is where the user's own rules live (administrator-writable only).
 func CustomRulesFile() string { return filepath.Join(DataDir(), "rules.json") }
+
+// AllowFile holds the exceptions ("always allow"). Only the service and an
+// administrator can write it.
+func AllowFile() string { return filepath.Join(DataDir(), "allow.json") }
+
+// UserAllowFile holds the exceptions for what only the cat sees in a user's
+// own session (clipboard, Downloads).
+func UserAllowFile() string { return filepath.Join(UserDir(), "allow.json") }
 
 // RequestsDir is where the cat drops "yes, fix it" notes for the service.
 func RequestsDir() string { return filepath.Join(DataDir(), "requests") }

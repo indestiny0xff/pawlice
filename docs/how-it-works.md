@@ -71,6 +71,15 @@ Remedies: stop a program and everything it started; move a file to a locked quar
 deleted); remove a new start-up entry or put the old value back; take one line out of a config file (a copy is
 kept); switch off a task or a service; lock a new account.
 
+## "Always allow"
+
+Most alerts also carry an *exception* the cat can offer: the narrowest description of what the alert was about
+(this program started by that one, this exact command, this exact start-up entry). The third button, **Always
+allow**, works like "Yes": the agent writes `requests/<alert id>.allow`, and the service saves the exception
+it had computed itself for that alert into `allow.json`, then answers with a calm "Done!" that says exactly
+what was allowed. From then on the engine drops any hit that an exception covers, before scoring; other rules
+still apply to the same event. Details: [allow-list.md](allow-list.md).
+
 ## Staying quiet
 
 - **Cooldown.** After a rule fires it is silent for 45 seconds (your own rules can set another time), so one
@@ -99,5 +108,5 @@ kept); switch off a task or a service; lock a new account.
 | `fix/` | The remedies themselves |
 | `ui/` | The cat: drawing (shared), and one window implementation per system |
 | `setup/` | Install and uninstall per system |
-| `cli/` | The `docs`, `rules` and `try` commands |
+| `cli/` | The `docs`, `rules`, `allow` and `try` commands |
 | `core/` | Names, paths, settings, the alerts file |

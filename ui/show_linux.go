@@ -23,46 +23,86 @@ import (
 // through XWayland). If no such display is reachable it falls back to a
 // standard dialog (zenity / kdialog), then to a desktop notification.
 
-func showAlert(al *rules.Alert, more int) bool {
-	if yes, ok := showX11(al, more); ok {
-		return yes
+func showAlert(al *rules.Alert, more int) int {
+	if c, ok := showX11(al, more); ok {
+		return c
+	}
+	yesNo := func(ok bool) int {
+		if ok {
+			return ChoiceYes
+		}
+		return ChoiceNo
 	}
 	title := core.Name + " - " + core.CatName
 	text := al.Title + "\n\n" + AlertText(al)
 	icon := catPNG(al.Level)
 	if p, err := exec.LookPath("zenity"); err == nil {
 		args := []string{"--title", title, "--width", "460", "--window-icon", icon, "--text", text, "--no-markup"}
-		if al.Fix != nil {
-			return exec.Command(p, append([]string{"--question", "--ok-label", "Yes", "--cancel-label", "No"}, args...)...).Run() == nil
+		if al.Allow != nil { // an extra button: zenity prints its label when it is the one clicked
+			args = append(args, "--extra-button", "Always allow")
 		}
-		_ = exec.Command(p, append([]string{"--info"}, args...)...).Run()
-		return false
+		kind := []string{"--info"}
+		if al.Fix != nil {
+			kind = []string{"--question", "--ok-label", "Yes", "--cancel-label", "No"}
+		}
+		out, err := exec.Command(p, append(kind, args...)...).Output()
+		switch {
+		case strings.Contains(string(out), "Always allow"):
+			return ChoiceAllow
+		case al.Fix != nil:
+			return yesNo(err == nil)
+		}
+		return ChoiceDismiss
 	}
 	if p, err := exec.LookPath("kdialog"); err == nil {
-		if al.Fix != nil {
-			return exec.Command(p, "--title", title, "--icon", icon, "--yesno", text).Run() == nil
+		code := func(args ...string) int {
+			err := exec.Command(p, append([]string{"--title", title, "--icon", icon}, args...)...).Run()
+			if ee, ok := err.(*exec.ExitError); ok {
+				return ee.ExitCode()
+			}
+			if err != nil {
+				return 1
+			}
+			return 0
 		}
-		_ = exec.Command(p, "--title", title, "--icon", icon, "--msgbox", text).Run()
-		return false
+		switch {
+		case al.Fix != nil && al.Allow != nil: // 0 = Yes, 1 = No, 2 = the third button
+			switch code("--yesnocancel", text, "--cancel-label", "Always allow") {
+			case 0:
+				return ChoiceYes
+			case 2:
+				return ChoiceAllow
+			}
+			return ChoiceNo
+		case al.Fix != nil:
+			return yesNo(code("--yesno", text) == 0)
+		case al.Allow != nil:
+			if code("--yesno", text, "--yes-label", "OK", "--no-label", "Always allow") == 1 {
+				return ChoiceAllow
+			}
+			return ChoiceDismiss
+		}
+		code("--msgbox", text)
+		return ChoiceDismiss
 	}
 	if p, err := exec.LookPath("notify-send"); err == nil {
 		_ = exec.Command(p, "-u", "critical", "-i", icon, title+": "+al.Title, AlertText(al)).Run()
 		time.Sleep(4 * time.Second)
-		return false
+		return ChoiceDismiss
 	}
 	fmt.Fprintf(os.Stderr, "\n[%s] %s\n%s\n", core.CatName, al.Title, AlertText(al))
 	time.Sleep(4 * time.Second)
-	return false
+	return ChoiceDismiss
 }
 
 func hit(r image.Rectangle, x, y int) bool { return !r.Empty() && image.Pt(x, y).In(r) }
 
 // showX11 draws the cat and waits for a click. ok is false when no X display
 // could be used.
-func showX11(al *rules.Alert, more int) (yes, ok bool) {
+func showX11(al *rules.Alert, more int) (choice int, ok bool) {
 	conn, err := xgb.NewConn()
 	if err != nil {
-		return false, false
+		return ChoiceDismiss, false
 	}
 	defer conn.Close()
 	setup := xproto.Setup(conn)
@@ -114,7 +154,7 @@ func showX11(al *rules.Alert, more int) (yes, ok bool) {
 	}
 	cmap, _ := xproto.NewColormapId(conn)
 	if xproto.CreateColormapChecked(conn, xproto.ColormapAllocNone, cmap, screen.Root, visual).Check() != nil {
-		return false, false
+		return ChoiceDismiss, false
 	}
 	win, _ := xproto.NewWindowId(conn)
 	err = xproto.CreateWindowChecked(conn, depth, win, screen.Root, int16(x), int16(y), uint16(w), uint16(h), 0,
@@ -122,7 +162,7 @@ func showX11(al *rules.Alert, more int) (yes, ok bool) {
 		xproto.CwBackPixel|xproto.CwBorderPixel|xproto.CwOverrideRedirect|xproto.CwEventMask|xproto.CwColormap,
 		[]uint32{0, 0, 1, xproto.EventMaskExposure | xproto.EventMaskButtonPress, uint32(cmap)}).Check()
 	if err != nil {
-		return false, false
+		return ChoiceDismiss, false
 	}
 	name := core.Name
 	xproto.ChangeProperty(conn, xproto.PropModeReplace, win, xproto.AtomWmName, xproto.AtomString, 8, uint32(len(name)), []byte(name))
@@ -142,7 +182,7 @@ func showX11(al *rules.Alert, more int) (yes, ok bool) {
 		}
 	}
 	if xproto.MapWindowChecked(conn, win).Check() != nil {
-		return false, false
+		return ChoiceDismiss, false
 	}
 	paint()
 
@@ -166,7 +206,7 @@ func showX11(al *rules.Alert, more int) (yes, ok bool) {
 	for {
 		ev, err := conn.WaitForEvent()
 		if ev == nil && err == nil {
-			return false, true // display closed (session ending)
+			return ChoiceDismiss, true // display closed (session ending)
 		}
 		switch e := ev.(type) {
 		case xproto.ExposeEvent:
@@ -177,9 +217,13 @@ func showX11(al *rules.Alert, more int) (yes, ok bool) {
 			px, py := int(e.EventX), int(e.EventY)
 			switch {
 			case hit(sc.Yes, px, py):
-				return true, true
-			case hit(sc.No, px, py), hit(sc.Cat, px, py):
-				return false, true
+				return ChoiceYes, true
+			case hit(sc.Allow, px, py):
+				return ChoiceAllow, true
+			case hit(sc.No, px, py):
+				return ChoiceNo, true
+			case hit(sc.Cat, px, py):
+				return ChoiceDismiss, true
 			}
 		}
 	}

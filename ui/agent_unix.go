@@ -30,6 +30,7 @@ type agent struct {
 	wake  chan struct{}
 	eng   *rules.Engine
 	demo  bool
+	mine  map[string]bool // alerts raised by the cat itself (clipboard, Downloads)
 }
 
 func (a *agent) push(al *rules.Alert) {
@@ -53,6 +54,9 @@ func (a *agent) local(al *rules.Alert) {
 		return
 	}
 	_ = os.MkdirAll(core.UserDir(), 0o700)
+	a.mu.Lock()
+	a.mine[al.ID] = true
+	a.mu.Unlock()
 	_ = core.AppendAlert(core.UserAlertsFile(), al)
 	a.push(al)
 }
@@ -72,6 +76,9 @@ func AlertText(al *rules.Alert) string {
 	}
 	if al.Fix != nil {
 		b.WriteString("\n\n" + al.Fix.Question)
+	}
+	if al.Allow != nil {
+		b.WriteString("\n\nAlways allow = never warn again about " + al.Allow.Describe())
 	}
 	return b.String()
 }
@@ -103,7 +110,7 @@ func catPNG(level int) string {
 func unixSamples() []*rules.Alert {
 	now := time.Now()
 	demo := func(q string) *rules.Fix { return &rules.Fix{Kind: "demo", Question: q} }
-	return []*rules.Alert{
+	return demoAllow([]*rules.Alert{
 		{ID: "1-1", Time: now, RuleID: "DEMO", Level: 1, Score: 40, Mitre: "T1547", Source: "Folder watch",
 			Title:   "A program was set to open at every login",
 			Explain: "Something new was set up to start by itself, without you opening it. Most of the time it is a program you just installed, but it is also how malware makes sure it comes back after a restart.",
@@ -120,13 +127,13 @@ func unixSamples() []*rules.Alert {
 			Title:   "Something is destroying your files right now!",
 			Explain: "I keep a few hidden bait files among your documents. One of them was just changed or destroyed, and nothing honest ever touches them. This is how ransomware starts: it rewrites every file it finds.",
 			Advice:  "Turn the computer off NOW (hold the power button) and ask for help before turning it back on.", Evidence: "~/Documents/" + ".pawlice-bait.docx", Fix: demo("Want me to stop it?")},
-	}
+	})
 }
 
 // RunAgent shows the cat until the session ends. If demo is non-zero it only
 // plays sample alerts (no install needed) and then exits.
 func RunAgent(demo int) {
-	a := &agent{wake: make(chan struct{}, 1), eng: rules.NewEngineFor(runtime.GOOS)}
+	a := &agent{wake: make(chan struct{}, 1), eng: rules.NewEngineFor(runtime.GOOS), mine: map[string]bool{}}
 	if demo != 0 {
 		a.demo = true
 		s := unixSamples()
@@ -142,6 +149,7 @@ func RunAgent(demo int) {
 		}
 		defer lock.Close()
 		go a.eng.FollowCustom(core.CustomRulesFile(), make(chan struct{}), func(string, ...any) {})
+		go a.eng.FollowAllow(make(chan struct{}), func(string, ...any) {}, core.AllowFile(), core.UserAllowFile())
 		cfg := core.LoadConfig()
 		go a.follow()
 		if cfg.Clipboard {
@@ -167,8 +175,14 @@ func RunAgent(demo int) {
 			<-a.wake
 			continue
 		}
-		if showAlert(al, more) {
+		switch showAlert(al, more) {
+		case ChoiceYes:
 			a.yes(al)
+		case ChoiceAllow:
+			a.mu.Lock()
+			local := a.mine[al.ID]
+			a.mu.Unlock()
+			a.push(allowChoice(al, local))
 		}
 	}
 }

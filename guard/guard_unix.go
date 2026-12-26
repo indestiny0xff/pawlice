@@ -24,6 +24,7 @@ import (
 func Run(stop <-chan struct{}, cfg core.Config, statePath string, sink func(*rules.Alert), logf func(string, ...any)) {
 	eng := rules.NewEngineFor(runtime.GOOS)
 	go eng.FollowCustom(core.CustomRulesFile(), stop, logf)
+	go eng.FollowAllow(stop, logf, core.AllowFile())
 	var wg sync.WaitGroup
 	emit := func(ev *rules.Event) {
 		if a := eng.Evaluate(ev); a != nil {
@@ -121,6 +122,9 @@ func RunDebug(seconds int) {
 		fmt.Printf("ALERT level=%d score=%d rule=%s mitre=%s src=%q\n  %s\n  saw: %s\n", a.Level, a.Score, a.RuleID, a.Mitre, a.Source, a.Title, a.Evidence)
 		for _, x := range a.Also {
 			fmt.Printf("  also: %s\n", x)
+		}
+		if a.Allow != nil {
+			fmt.Printf("  can be allowed: %s\n", a.Allow.Describe())
 		}
 		if a.Fix != nil {
 			fmt.Printf("  fix: %s %s\n", a.Fix.Kind, a.Fix.Target)

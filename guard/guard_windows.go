@@ -23,6 +23,7 @@ import (
 func Run(stop <-chan struct{}, cfg core.Config, statePath string, sink func(*rules.Alert), logf func(string, ...any)) {
 	eng := rules.NewEngine()
 	go eng.FollowCustom(core.CustomRulesFile(), stop, logf)
+	go eng.FollowAllow(stop, logf, core.AllowFile())
 	var wg sync.WaitGroup
 	on := map[string]bool{"security": cfg.SecurityLog, "powershell": cfg.PowerShell, "defender": cfg.Defender, "sysmon": cfg.Sysmon}
 	for _, ch := range sources.Channels {
@@ -131,6 +132,9 @@ func RunDebug(seconds int) {
 		fmt.Printf("ALERT level=%d score=%d rule=%s mitre=%s src=%q\n  %s\n  saw: %s\n", a.Level, a.Score, a.RuleID, a.Mitre, a.Source, a.Title, a.Evidence)
 		for _, x := range a.Also {
 			fmt.Printf("  also: %s\n", x)
+		}
+		if a.Allow != nil {
+			fmt.Printf("  can be allowed: %s\n", a.Allow.Describe())
 		}
 	}, logf)
 }

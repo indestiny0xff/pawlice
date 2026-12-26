@@ -11,7 +11,8 @@ it in plain words, and the angrier he looks, the more serious it is.
 
 - **No security knowledge needed.** Every alert says what happened, why it matters and what to do.
 - **One question, Yes or No.** When he can fix it (stop the program, undo the change, lock the file away), he
-  asks "Want me to stop it?". He never acts on his own.
+  asks "Want me to stop it?". He never acts on his own. A third button, **Always allow**, tells him it is fine
+  for good.
 - **Nothing leaves the computer.** No cloud, no account, no telemetry.
 - **One file.** The same program is the installer, the background patrol and the cat.
 - **Made for personal desktops and laptops**, not for servers or company networks.
@@ -120,8 +121,22 @@ pawlice rules new             create the file with an example
 pawlice rules check           check it
 ```
 
+## "Always allow"
+
+When he warns about something you know is fine, click **Always allow** instead of Yes or No. He remembers the
+narrowest thing that fits the warning (this program started by that one, this exact command, this exact
+start-up entry), tells you exactly what he will stay quiet about, and keeps watching everything else.
+
+```
+pawlice allow list                                   what is allowed
+pawlice allow add NIX-TMP-EXEC --program mytool      add an exception by hand
+pawlice allow remove 2                               take one back
+pawlice rules off NIX-HISTORY                        switch a whole rule off (on again: rules on)
+```
+
 More in the [docs](docs/README.md) folder: [how it works](docs/how-it-works.md),
-[rules and scores](docs/rules.md), [your own rules](docs/custom-rules.md), and one page per system.
+[rules and scores](docs/rules.md), [your own rules](docs/custom-rules.md),
+[the allow list](docs/allow-list.md), and one page per system.
 
 ## Build
 

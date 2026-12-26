@@ -48,7 +48,12 @@ Your own rules:
   pawlice rules path                      where your rules file lives
   pawlice rules new                       create it with one example (needs administrator)
   pawlice rules check [file]              check a rules file and say what is wrong
+  pawlice rules remove <MY-RULE>          delete one of your own rules
   The patrol picks up changes to that file by itself within a few seconds.
+
+Stop warnings you do not want:
+  pawlice allow                           the allow list ("always allow"): see, add, remove exceptions
+  pawlice rules off <RULE>                switch a whole rule off     (on again: pawlice rules on <RULE>)
 
 "pawlice rules" and "pawlice rules <ID>" are short for "docs list" and "docs <ID>".
 Longer explanations live in the docs/ folder of the project.`)
@@ -56,6 +61,7 @@ Longer explanations live in the docs/ folder of the project.`)
 
 func list(osn string, md bool) {
 	es := rules.Catalog(osn, custom())
+	off := switchedOff()
 	if md { // a table for the docs folder
 		fmt.Println("| ID | Kind | Score | ATT&CK | What the cat says |\n|---|---|---|---|---|")
 		for _, e := range es {
@@ -74,6 +80,9 @@ func list(osn string, md bool) {
 		score := fmt.Sprint(e.Score)
 		if e.What == "watch" && e.Score == 0 {
 			score = "var."
+		}
+		if off[e.ID] {
+			e.Title = "[SWITCHED OFF] " + e.Title
 		}
 		fmt.Printf("%-20s %-10s %5s  %-10s %s\n", e.ID, e.What, score, e.Mitre, e.Title)
 	}
@@ -134,6 +143,15 @@ func Rules(args []string) int {
 			return 1
 		}
 		fmt.Println("Created " + path + " with one example rule. Edit it, then run: pawlice rules check")
+	case "off", "on", "remove":
+		if len(rest) < 2 {
+			fmt.Println("Which rule? pawlice rules " + rest[0] + " <RULE>")
+			return 1
+		}
+		if rest[0] == "remove" {
+			return ruleRemove(rest[1])
+		}
+		return ruleSwitch(rest[1], rest[0] == "on")
 	case "check":
 		if len(rest) > 1 {
 			path = rest[1]

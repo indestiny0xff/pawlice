@@ -21,7 +21,8 @@ type Engine struct {
 	amps    []amp
 	ampRes  []*regexp.Regexp
 	tools   map[string]string
-	ncustom int // how many of the last rules are the user's own
+	ncustom int     // how many of the last rules are the user's own
+	allows  []Allow // what the user said is fine
 	mu      sync.Mutex
 	last    map[string]time.Time
 	hits    map[string][]time.Time
@@ -248,6 +249,15 @@ func (e *Engine) Evaluate(ev *Event) *Alert {
 		e.recon = map[string]time.Time{}
 		hits = append(hits, hit{&reconRule, reconRule.Score})
 	}
+	if len(e.allows) > 0 { // drop what the user said is fine; other rules still apply
+		keep := hits[:0]
+		for _, h := range hits {
+			if !e.allowedLocked(h.r.ID, e.identify(h.r, ev)) {
+				keep = append(keep, h)
+			}
+		}
+		hits = keep
+	}
 	if len(hits) == 0 {
 		return nil
 	}
@@ -304,6 +314,7 @@ func (e *Engine) Evaluate(ev *Event) *Alert {
 		a.Evidence = clip(a.Evidence, 180) + "  ⇒ decoded: " + clip(decoded, 220)
 	}
 	a.Fix = fixFor(top.r, ev, a.Level)
+	a.Allow = e.propose(top.r, ev, e.identify(top.r, ev))
 	switch ev.Kind {
 	case KindClipboard:
 		if top.r.ID != "CLIP-CMD" {
@@ -424,8 +435,12 @@ func (e *Engine) EvaluateChange(c *Change) *Alert {
 	if w.Content {
 		score, also = e.judge(score, content)
 	}
+	cid := changeIdentity(c)
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.allowedLocked(w.ID, cid) {
+		return nil
+	}
 	now := e.Now()
 	a := &Alert{ID: e.newID(now), Time: now, RuleID: w.ID, Mitre: w.Mitre, Score: score, Level: LevelFor(score),
 		Title: w.Title, Explain: w.Explain, Advice: w.Advice, Also: also, Source: "Registry watch"}
@@ -452,6 +467,9 @@ func (e *Engine) EvaluateChange(c *Change) *Alert {
 		}
 	}
 	a.Fix = fixForChange(c, a.Level, e.Unix())
+	if cid.text != "" {
+		a.Allow = &Allow{Rule: w.ID, By: ByEntry, Text: cid.text, Label: "this exact entry: " + clip(a.Evidence, 110)}
+	}
 	if e.Unix() && w.Type != WDir && w.Type != WFile {
 		a.Source = "File watch"
 	}

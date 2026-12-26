@@ -1,0 +1,95 @@
+# The allow list ("Always allow")
+
+Sometimes the cat warns about something you know is fine: a program you use every day, a start-up entry you
+added yourself. The allow list (a whitelist) lets you tell him once, so he stays quiet about it afterwards.
+
+## From the cat's window
+
+Next to **Yes** and **No**, an alert can have a third button: **Always allow**. Under it, one line says exactly
+what would be allowed, before you click.
+
+- **Yes** applies the remedy (stop it, remove it...).
+- **No** does nothing, this time. He will warn again next time.
+- **Always allow** does nothing to the program, and he will not warn about this again.
+
+After "Always allow" the cat comes back once, calm, with **"Done! I won't warn about this again"**: what was
+allowed, for which warning, its number, and how to undo it. This confirmation is always shown. If you ever see
+it without having clicked anything, something else approved an exception: remove it (see below).
+
+## What exactly gets allowed
+
+An exception always belongs to **one rule** and is as narrow as that rule permits. Everything else stays
+watched: the same program doing something *else* suspicious is still reported.
+
+| The warning is about | What "Always allow" remembers | Example |
+|---|---|---|
+| An ordinary program that was started | that program **and the program that started it**, for this rule | `update` when it is started by `bash` |
+| A command run through a general tool (a shell, PowerShell, a script runner, a downloader...) | the **exact command**, nothing wider | this exact command line, character for character (extra spaces ignored) |
+| Something typed in the Run box, or copied to the clipboard | the exact text | |
+| A program opening saved passwords, keys or a wallet (Linux) | that program, for that kind of secret | your backup tool reading browser passwords |
+| Something set to start by itself, a setting, a line in a config file | that **exact entry** (place, name and content) | this start-up entry with this command; if the command changes, he warns again |
+| A downloaded file | a file with that name | |
+| A record in a Windows log | the program that caused it, or the exact same event | |
+
+Why the difference between the first two rows: tools like a shell or PowerShell run whatever they are told.
+Allowing "PowerShell started by Explorer" would allow nearly every attack, so for those only the exact command
+can be allowed. The list of such tools is in `rules/allow.go`.
+
+Never offered from the cat's window:
+
+- ransomware signs (bait file touched, mass renames, ransom notes);
+- warnings based on counting (several wrong passwords in a row, a burst of look-around commands).
+
+Very long commands are remembered as a fingerprint (SHA-256) instead of the full text.
+
+## From the command line
+
+```
+pawlice allow list                       what is allowed, each with a number
+pawlice allow recent                     the latest warnings that can be allowed, with their number
+pawlice allow add <warning number>       allow what that warning was about (same as the button)
+pawlice allow add <RULE> --program <path or name> [--parent <name>]
+pawlice allow add <RULE> --command "<exact command>"
+pawlice allow add <RULE> --file <name>
+pawlice allow remove <number>            take one back          (pawlice allow remove all: every one)
+```
+
+`pawlice whitelist ...` is the same command.
+
+A bare program name (`--program backup-tool`) matches that name in any folder; a full path matches only that
+path. On Windows, upper and lower case are ignored.
+
+Switch a whole rule off, or back on:
+
+```
+pawlice rules off <RULE>
+pawlice rules on <RULE>
+```
+
+A rule that is off is marked `[SWITCHED OFF]` in `pawlice docs list`. Prefer a narrow exception when you can:
+a rule that is off sees nothing at all.
+
+Changing the list needs administrator rights (Windows: an administrator terminal; Linux and macOS: `sudo`).
+The patrol notices the change within a second or two; nothing has to be restarted. Every change made from the
+command line is written in the notebook.
+
+## Where it is kept
+
+| System | File |
+|---|---|
+| Windows | `C:\ProgramData\Pawlice\allow.json` |
+| Linux | `/var/lib/pawlice/allow.json` |
+| macOS | `/Library/Application Support/Pawlice/allow.json` |
+
+Warnings that only the cat sees in your own session (clipboard, Downloads) keep their exceptions in your user
+folder instead; they are numbered from 1001 and you can remove them without administrator rights.
+
+## How it is kept safe
+
+- Only the background service (or an administrator) can write the list. The cat cannot.
+- When you click "Always allow", the cat only sends the **number of the warning**. The service looks up what
+  it had offered to allow for that warning, itself. A program cannot make up its own exception, and a number
+  the service does not know is ignored.
+- A program running as you could click for you, as with "Yes". That is why the confirmation is always shown
+  and written in the notebook, why exceptions are narrow, and why ransomware warnings cannot be allowed.
+- Review the list from time to time: `pawlice allow list`.

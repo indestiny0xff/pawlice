@@ -32,11 +32,20 @@ var (
 	colBorder = rgb(0xE3DED2)
 )
 
+// Choices the user can make on an alert.
+const (
+	ChoiceDismiss = iota // clicked the cat
+	ChoiceYes
+	ChoiceNo
+	ChoiceAllow // "Always allow": never warn about this again
+)
+
 // Scene is a rendered alert: the picture plus where the clickable parts are
 // (in pixels).
 type Scene struct {
 	Img          *image.RGBA
 	Cat, Yes, No image.Rectangle
+	Allow        image.Rectangle // "Always allow", when the alert can be silenced
 }
 
 const (
@@ -94,6 +103,10 @@ func RenderAlert(a *rules.Alert, more int, scale float64, frame int) *Scene {
 		also = append(also, m.Wrap("+ "+s, fSmall, inner, 1)...)
 	}
 	advice := m.Wrap(a.Advice, fBody, inner, 6)
+	var allow []string
+	if a.Allow != nil {
+		allow = m.Wrap("Always allow = never warn again about "+a.Allow.Describe(), fSmall, inner, 3)
+	}
 
 	h := bubblePad + 20 + 8 // chip
 	h += float64(len(title))*21 + 6
@@ -109,6 +122,12 @@ func RenderAlert(a *rules.Alert, more int, scale float64, frame int) *Scene {
 	}
 	if a.Fix != nil {
 		h += 1 + 10 + 20 + 34 + 8
+	}
+	if a.Allow != nil {
+		if a.Fix == nil {
+			h += 1 + 10
+		}
+		h += 26 + 6 + float64(len(allow))*14 + 6
 	}
 	h += 16 + bubblePad - 4 // footer
 
@@ -199,9 +218,26 @@ func RenderAlert(a *rules.Alert, more int, scale float64, frame int) *Scene {
 		sc.No = button(c, x+bw+10, y, bw, 30, "No", colPaper, colInk, colOutline)
 		y += 30 + 10
 	}
+	if a.Allow != nil {
+		if a.Fix == nil {
+			c.Rect(x, y, inner, 1, colBorder)
+			y += 10
+		} else {
+			y -= 2
+		}
+		sc.Allow = button(c, x, y, inner, 26, "Always allow", colPaper, colText, colBorder)
+		y += 26 + 6
+		for _, l := range allow {
+			c.Text(x, y, l, fSmall, colMuted)
+			y += 14
+		}
+		y += 6
+	}
 	foot := "Click the cat to send him back on patrol"
 	if a.Fix != nil {
 		foot = "Yes or No: the choice is yours"
+	} else if a.Allow != nil {
+		foot = "Click the cat to send him back"
 	}
 	c.Text(x, y, foot, fSmall, colMuted)
 	right := a.Mitre
