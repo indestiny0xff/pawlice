@@ -231,6 +231,11 @@ func userOff(name string) (string, error) {
 
 // ------------------------------------------------------------------- pause
 
+// The Run box only exists on Windows.
+func pauseByCommand(string) ([]Frozen, string, error) {
+	return nil, "", errors.New("not on this system")
+}
+
 // pauseTree freezes a program and everything it started. Nothing is closed
 // or lost: resumeProcs sets it going again exactly where it was.
 func pauseTree(pidText, image string) ([]Frozen, string, error) {

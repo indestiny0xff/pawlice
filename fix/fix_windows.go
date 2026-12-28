@@ -194,24 +194,94 @@ func argsOf(cmd string) string {
 	return ""
 }
 
-func killByCommand(cmd string) (string, error) {
+// runningCommand finds the programs whose command line contains what was
+// typed in the Run box.
+func runningCommand(cmd string, procs []procInfo) ([]procInfo, error) {
 	needle := strings.ToLower(argsOf(cmd))
 	if len(needle) < 8 {
 		needle = strings.ToLower(strings.TrimSpace(cmd))
 	}
 	if len(needle) < 8 {
-		return "", errors.New("the command was too short for me to find it safely")
+		return nil, errors.New("the command was too short for me to find it safely")
 	}
-	procs := snapshot()
 	self := uint32(os.Getpid())
-	n := 0
+	var out []procInfo
 	for _, p := range procs {
 		if p.pid <= 4 || p.pid == self || protected[strings.ToLower(p.exe)] {
 			continue
 		}
 		if cl := strings.ToLower(commandLine(p.pid)); cl != "" && strings.Contains(cl, needle) {
-			n += killTree(p.pid, procs)
+			out = append(out, p)
 		}
+	}
+	return out, nil
+}
+
+// How long after it started a program can still be "what the Run box just
+// started". The Run box is checked every second.
+const runBoxWindow = 2 * time.Minute
+
+// runningFor tells how long ago a program started.
+func runningFor(pid uint32) (time.Duration, bool) {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return 0, false
+	}
+	defer windows.CloseHandle(h)
+	var c, e, k, u windows.Filetime
+	if windows.GetProcessTimes(h, &c, &e, &k, &u) != nil {
+		return 0, false
+	}
+	return time.Since(time.Unix(0, c.Nanoseconds())), true
+}
+
+// pauseByCommand freezes every program running that command, with all it started.
+func pauseByCommand(cmd string) ([]Frozen, string, error) {
+	found, err := runningCommand(cmd, snapshot())
+	if err != nil {
+		return nil, "", err
+	}
+	var all []Frozen
+	seen := map[int]bool{}
+	name := ""
+	for _, p := range found {
+		if seen[int(p.pid)] { // already frozen as the child of another match
+			continue
+		}
+		// Only what started a moment ago: an older program that merely has the
+		// same words in its command line (a terminal, an editor) is not it.
+		if age, ok := runningFor(p.pid); !ok || age > runBoxWindow {
+			continue
+		}
+		list, n, err := pauseTree(strconv.Itoa(int(p.pid)), p.exe)
+		if err != nil {
+			continue
+		}
+		if name == "" {
+			name = n
+		}
+		for _, f := range list {
+			if !seen[f.PID] {
+				seen[f.PID] = true
+				all = append(all, f)
+			}
+		}
+	}
+	if len(all) == 0 {
+		return nil, "", errors.New("it had already finished")
+	}
+	return all, name, nil
+}
+
+func killByCommand(cmd string) (string, error) {
+	procs := snapshot()
+	found, err := runningCommand(cmd, procs)
+	if err != nil {
+		return "", err
+	}
+	n := 0
+	for _, p := range found {
+		n += killTree(p.pid, procs)
 	}
 	if n == 0 {
 		return "", errors.New("it had already finished, so there was nothing left to stop. Please follow the advice I gave you")

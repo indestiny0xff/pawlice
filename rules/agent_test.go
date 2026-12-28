@@ -128,6 +128,8 @@ func TestShouldPause(t *testing.T) {
 	}{
 		{"furious, program known", &Alert{Score: 93, Fix: kill}, true},
 		{"furious, nothing to stop", &Alert{Score: 93}, false},
+		{"Run box command, mild", &Alert{Score: 53, Mitre: "T1204.004", Fix: &Fix{Kind: FixKillCmd, Arg: "mshta x"}}, false},
+		{"Run box command that fetches things", &Alert{Score: 72, Mitre: "T1204.004", Fix: &Fix{Kind: FixKillCmd, Arg: "powershell x"}}, true},
 		{"furious, registry remedy", &Alert{Score: 93, Fix: &Fix{Kind: FixRegDelete}}, false},
 		{"angry, ordinary", &Alert{Score: 80, Mitre: "T1059", Fix: kill}, false},
 		{"angry, ransomware", &Alert{Score: 88, Mitre: "T1490", Fix: kill}, true},

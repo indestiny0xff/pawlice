@@ -71,6 +71,22 @@ func Hold(alertID, rule, title, pid, image string) (string, error) {
 	return name, nil
 }
 
+// HoldCommand pauses every program that is running the given command line
+// (what was typed in the Run box), each with everything it started.
+func HoldCommand(alertID, rule, title, cmd string) (string, error) {
+	if alertID == "" {
+		return "", errors.New("no alert to attach the pause to")
+	}
+	procs, name, err := pauseByCommand(cmd)
+	if err != nil {
+		return "", err
+	}
+	heldMu.Lock()
+	defer heldMu.Unlock()
+	savePaused(append(LoadPaused(), Held{Alert: alertID, Rule: rule, Title: title, Name: name, Since: time.Now(), Procs: procs}))
+	return name, nil
+}
+
 // take removes one entry from the list and returns it.
 func take(alertID string) (Held, bool) {
 	heldMu.Lock()

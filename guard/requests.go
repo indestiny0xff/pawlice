@@ -75,7 +75,13 @@ func Hold(a *rules.Alert, cfg core.Config, logf func(string, ...any)) {
 	if !cfg.Pause || !rules.ShouldPause(a) {
 		return
 	}
-	name, err := fix.Hold(a.ID, a.RuleID, a.Title, a.Fix.Target, a.Fix.Arg)
+	var name string
+	var err error
+	if a.Fix.Kind == rules.FixKillCmd {
+		name, err = fix.HoldCommand(a.ID, a.RuleID, a.Title, a.Fix.Arg)
+	} else {
+		name, err = fix.Hold(a.ID, a.RuleID, a.Title, a.Fix.Target, a.Fix.Arg)
+	}
 	if err != nil {
 		logf("pause target=%q: %v", a.Fix.Target, err)
 		return

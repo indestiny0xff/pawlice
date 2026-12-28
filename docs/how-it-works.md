@@ -120,6 +120,11 @@ started. Nothing is lost if you answer No.
   `MEM-THREAD` (88), or on Linux a program with no file at all (`NIX-MEMFD-EXEC`). A hidden program alone
   (`MEM-PROGRAM`, 62) shows the cat but is not frozen: honest software that unpacks itself looks the same.
 
+- on Windows, the score is 70 or more and the alert is about a command typed or pasted in the Run box
+  (Win+R) or the Explorer address bar: he looks for the program that command started and freezes it with everything it
+  started. If the command had already finished there is nothing left to freeze, and the alert says so by
+  simply not mentioning a pause.
+
 Alerts about a setting, a start-up entry, the clipboard or a download have no running program to freeze and
 are never paused. For the rules about scripting languages, the script itself is frozen.
 

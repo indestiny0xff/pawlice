@@ -74,7 +74,17 @@ var pauseRules70 = map[string]bool{"MEM-THREAD": true, "MEM-PROGRAM": true, "NIX
 // on): a furious alert, or an angry one about ransomware or password theft. It needs a known
 // program, so only alerts that offer "stop it" qualify.
 func ShouldPause(a *Alert) bool {
-	if a == nil || a.Fix == nil || a.Fix.Kind != FixKill {
+	if a == nil || a.Fix == nil {
+		return false
+	}
+	// A command typed or pasted in the Run box (Win+R) that raised an angry
+	// alert (70+: it fetches, hides or runs something): whatever it started is
+	// paused. Scam pages ask for exactly that. Milder Run box alerts (an
+	// unusual tool, an encoded command) only show the cat.
+	if a.Fix.Kind == FixKillCmd {
+		return a.Score >= 70
+	}
+	if a.Fix.Kind != FixKill {
 		return false
 	}
 	if a.Score >= 90 {
