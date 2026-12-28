@@ -353,7 +353,7 @@ func (c *Canvas) TextW(s string, f Font) float64 {
 	if fc == nil {
 		return 0
 	}
-	return float64(font.MeasureString(fc, s)) / 64 / (c.k * c.S)
+	return float64(textAdvance(fc, s)) / 64 / (c.k * c.S)
 }
 
 // Text draws one line; (x, y) is its top-left corner.
@@ -366,7 +366,28 @@ func (c *Canvas) Text(x, y float64, s string, f Font, col color.Color) {
 	asc := f.Size * c.k * c.S * 0.98
 	d := font.Drawer{Dst: c.Img, Src: image.NewUniform(col), Face: fc,
 		Dot: fixed.Point26_6{X: fixed.Int26_6(X * 64), Y: fixed.Int26_6((Y + asc) * 64)}}
-	d.DrawString(s)
+	// One letter at a time, each at its own plain width. The library's
+	// pair-by-pair tightening ("kerning") is far too strong with the Windows
+	// fonts at small sizes: "Ye", "To", "Ty", "AV" ended up on top of each other.
+	for _, r := range s {
+		dr, mask, maskp, adv, ok := fc.Glyph(d.Dot, r)
+		if !ok {
+			continue
+		}
+		draw.DrawMask(d.Dst, dr, d.Src, image.Point{}, mask, maskp, draw.Over)
+		d.Dot.X += adv
+	}
+}
+
+// textAdvance is the width of a string drawn that way.
+func textAdvance(fc font.Face, s string) fixed.Int26_6 {
+	var w fixed.Int26_6
+	for _, r := range s {
+		if adv, ok := fc.GlyphAdvance(r); ok {
+			w += adv
+		}
+	}
+	return w
 }
 
 // TextC draws one line centred on x.

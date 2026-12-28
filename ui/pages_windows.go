@@ -183,7 +183,7 @@ func (s *setupUI) welcome(c *Canvas, w *Win) {
 	y += c.Para(x, y, 380, "Your antivirus catches known viruses. "+core.Name+" adds a second guard: a police cat who notices when something on your PC behaves strangely, and tells you in plain words.", Font{Size: 14}, colText, 21, 5) + 18
 	y += bullet(c, x, y, 380, "He reads the journals Windows already keeps. Nothing ever leaves your PC.")
 	y += bullet(c, x, y, 380, "When something looks fishy he pops up. The angrier he looks, the more serious it is.")
-	y += bullet(c, x, y, 380, "He can stop the threat if you answer Yes. He never acts on his own.")
+	y += bullet(c, x, y, 380, "He stops a threat only if you answer Yes. The most dangerous ones are paused until you do.")
 	y += 14
 	w.Button(c, x, y, 232, 46, "Quick install (recommended)", true, s.install)
 	w.Button(c, x+246, y, 134, 46, "Customize", false, func() { s.page = "custom" })
@@ -319,14 +319,14 @@ func (s *setupUI) manage(c *Canvas, w *Win) {
 		if note != "" {
 			c.Text(x+32+c.TextW(label, Font{Size: 13.5, Bold: true})+10, y+4, note, Font{Size: 11.5}, colMuted)
 		}
-		y += 31
+		y += 27
 	}
 	if state == "running" {
 		line(true, "Background patrol", "running")
 	} else {
 		stepIcon(c, x+10, y+11, setup.Failed)
 		c.Text(x+32, y+2, "Background patrol is "+state, Font{Size: 13.5, Bold: true}, rgb(0xE63946))
-		y += 31
+		y += 27
 	}
 	line(s.cfg.RunBox, "Fake CAPTCHA traps (Run box)", "")
 	line(s.cfg.Startup, "Programs that start by themselves", "")

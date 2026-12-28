@@ -111,6 +111,9 @@ func main() {
 		if err := ui.RenderSamples(arg, 2); err != nil {
 			fmt.Println(err)
 		}
+		if err := ui.RenderPages(arg, 2); err != nil {
+			fmt.Println(err)
+		}
 		done(0)
 	case "docs":
 		attachConsole()
