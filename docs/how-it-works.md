@@ -51,6 +51,29 @@ the part that draws on your screen must live in your session.
 5. The agent follows the file. Under 30 the alert stays in the notebook. From 30 the cat appears:
    30 calm, 50 suspicious, 70 angry, 90 furious. He stays until you click him.
 
+### Who started it: the chain of ancestors
+
+A record of a program start names only the program that started it. Pawlice also works out the line above
+that: the parent's parent, and so on, up to six programs. A rule can then say "started by Python, directly or
+through a shell" instead of looking at the direct parent only.
+
+- On Windows the chain is rebuilt by remembering earlier program starts (the system reuses process numbers,
+  so a link is only followed when the older program really was seen first). Programs that were already
+  running when the service started are known only as a direct parent.
+- On Linux and macOS it is read from the system's list of programs at the moment of the start.
+
+The rules about scripting languages (`LANG-...`) use it. When a rule used the chain, the alert shows it:
+`... started through: cmd.exe < python.exe < explorer.exe`.
+
+### Copied, then run
+
+The cat remembers, in memory only and for five minutes, the last few texts that landed in the clipboard (on
+Windows: only those copied from a browser, a mail or a chat app). When an alert arrives about a command that
+is the very text copied a moment earlier, the cat adds a line saying so. That sequence (a web page hands you a
+command, you paste it, it runs) is how the fake "I'm not a robot" trick works. On Windows the alert is also
+shown 15 points higher; on Linux and macOS only the line is added, because the system does not say which
+program the text was copied from. The notebook keeps the score the service gave.
+
 ## From "Yes" to remedy
 
 The cat never acts on his own. When an alert carries a remedy, he asks one short question.

@@ -238,16 +238,21 @@ func Post(f func()) {
 	call(pPostMessage, mainHwnd, wmAppCall, 0, 0)
 }
 
+var loopMsg msg
+
 // Loop runs the message loop until Quit.
 func Loop() {
-	var m msg
+	// The message must not live on the goroutine stack: drawing happens inside
+	// DispatchMessage, and if the stack grows there Go moves it, leaving
+	// Windows with a dead address (the window then dies without a word).
+	m := &loopMsg
 	for {
-		r := int32(call(pGetMessage, uintptr(unsafe.Pointer(&m)), 0, 0, 0))
+		r := int32(call(pGetMessage, uintptr(unsafe.Pointer(m)), 0, 0, 0))
 		if r <= 0 {
 			return
 		}
-		call(pTranslateMessage, uintptr(unsafe.Pointer(&m)))
-		call(pDispatchMessage, uintptr(unsafe.Pointer(&m)))
+		call(pTranslateMessage, uintptr(unsafe.Pointer(m)))
+		call(pDispatchMessage, uintptr(unsafe.Pointer(m)))
 	}
 }
 

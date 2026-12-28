@@ -21,11 +21,16 @@ An exception always belongs to ONE rule and is as narrow as possible. Everything
 
   pawlice allow list                         what is allowed, each with a number
   pawlice allow recent                       the latest warnings that can be allowed, with their number
-  pawlice allow add <warning number>         allow what that warning was about (same as the "Always allow" button)
+  pawlice allow add <warning number>         allow what that warning was about
   pawlice allow add <RULE> --program <path or name> [--parent <name>]
                                              this program for this rule (only when started by <name>, if given)
   pawlice allow add <RULE> --command "<exact command>"
   pawlice allow add <RULE> --file <name>     a downloaded file with this name
+  pawlice allow add DL-SOURCE --site <name>  downloads from this site (example: tools.pages.dev)
+        End any "add" with how long it should last, any number you like:
+          +5y years   +6M months   +2w weeks   +30d days   +12h hours   +45m minutes   +90s seconds   +forever
+        (capital M = months, small m = minutes). Without it: ` + rules.DefaultSpan + `. Adding the same thing again changes its duration.
+        The "Always allow" button in the cat's window has no end date.
   pawlice allow remove <number>              take one exception back        (remove all: every one of them)
 
 Switch a whole rule off or on again:
@@ -64,9 +69,10 @@ func allowList() int {
 		fmt.Println("The allow list is empty: " + core.CatName + " warns about everything his rules recognise.")
 		return 0
 	}
-	fmt.Printf("%-5s %-18s %-11s %s\n", "No.", "RULE", "ADDED", "WHAT HE STAYS QUIET ABOUT")
+	now := time.Now()
+	fmt.Printf("%-5s %-18s %-11s %-17s %s\n", "No.", "RULE", "ADDED", "UNTIL", "WHAT HE STAYS QUIET ABOUT")
 	for _, a := range append(sys, own...) {
-		fmt.Printf("%-5d %-18s %-11s %s\n", a.N, a.Rule, a.Added.Format("2006-01-02"), a.Describe())
+		fmt.Printf("%-5d %-18s %-11s %-17s %s\n", a.N, a.Rule, a.Added.Format("2006-01-02"), a.Lasts(now), a.Describe())
 	}
 	if len(own) > 0 {
 		fmt.Println("\nNumbers from 1001 are your own (clipboard and Downloads warnings); you can remove them without administrator rights.")
@@ -106,6 +112,25 @@ func allowAdd(args []string) int {
 		allowHelp()
 		return 1
 	}
+	span, now := rules.DefaultSpan, time.Now()
+	var rest []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "+") {
+			span = a
+		} else {
+			rest = append(rest, a)
+		}
+	}
+	args = rest
+	until, err := rules.ParseSpan(span, now)
+	if err != nil {
+		fmt.Println(err)
+		return 1
+	}
+	if len(args) == 0 {
+		allowHelp()
+		return 1
+	}
 	var ex rules.Allow
 	if len(args) == 1 { // the number of a warning
 		for _, a := range allowable() {
@@ -140,27 +165,30 @@ func allowAdd(args []string) int {
 				ex.By, ex.Text = rules.ByCommand, rules.NormText(v)
 			case "--file":
 				ex.By, ex.Text = rules.ByFile, rules.NormText(v)
+			case "--site":
+				ex.Rule, ex.By, ex.Text = rules.DownloadSourceID, rules.BySite, "site:"+strings.ToLower(strings.TrimSpace(v))
 			default:
-				fmt.Println("I don't know the option " + args[i-1] + ". Use --program, --parent, --command or --file.")
+				fmt.Println("I don't know the option " + args[i-1] + ". Use --program, --parent, --command, --file or --site.")
 				return 1
 			}
 		}
 		if ex.Program == "" && ex.Text == "" {
-			fmt.Println("Say what to allow: --program <path or name>, --command \"<exact command>\" or --file <name>.\nTo silence the whole rule instead: pawlice rules off " + ex.Rule)
+			fmt.Println("Say what to allow: --program <path or name>, --command \"<exact command>\", --file <name> or --site <address>.\nTo silence the whole rule instead: pawlice rules off " + ex.Rule)
 			return 1
 		}
 		if ex.Program != "" && ex.Text == "" {
 			ex.By = rules.ByProgram
 		}
 	}
+	ex.Until = until
 	saved, err := rules.AddAllow(core.AllowFile(), ex)
 	if err != nil {
 		fmt.Printf("I could not change the allow list: %v\n%s\n", err, needAdmin)
 		return 1
 	}
-	fmt.Printf("Done. Exception #%d: for the rule %s, %s stays quiet about %s.\nTake it back with: pawlice allow remove %d\n",
-		saved.N, saved.Rule, core.CatName, saved.Describe(), saved.N)
-	note("An exception was added to the allow list", fmt.Sprintf("#%d  %s  %s", saved.N, saved.Rule, saved.Describe()))
+	fmt.Printf("Done. Exception #%d: for the rule %s, %s stays quiet about %s.\nIt lasts until: %s  (%s)\nTake it back with: pawlice allow remove %d\n",
+		saved.N, saved.Rule, core.CatName, saved.Describe(), saved.Lasts(now), span, saved.N)
+	note("An exception was added to the allow list", fmt.Sprintf("#%d  %s  %s  (until: %s)", saved.N, saved.Rule, saved.Describe(), saved.Lasts(now)))
 	return 0
 }
 

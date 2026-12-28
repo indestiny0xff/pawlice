@@ -116,9 +116,19 @@ func ProcWatch(stop <-chan struct{}, emit func(*rules.Event), logf func(string, 
 				}
 			}
 			parent := known[p.ppid]
+			// who started the program that started this one, and so on upwards
+			var chain []string
+			for up, hops := parent, 0; up.pid > 1 && hops < 6; hops++ {
+				chain = append(chain, up.image)
+				next, ok := known[up.ppid]
+				if !ok {
+					break
+				}
+				up = next
+			}
 			emit(&rules.Event{Kind: rules.KindProc, Source: "Programs", Channel: "proc", Text: text, Time: time.Now(),
 				Fields: map[string]string{"cmdline": text, "image": p.image, "pid": strconv.Itoa(p.pid), "ppid": strconv.Itoa(p.ppid),
-					"parent": parent.cmdline, "uid": strconv.Itoa(p.uid)}})
+					"parent": parent.cmdline, "ancestors": rules.JoinAncestors(chain), "uid": strconv.Itoa(p.uid)}})
 		}
 	}
 }

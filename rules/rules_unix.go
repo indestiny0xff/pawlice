@@ -50,6 +50,14 @@ var UnixShared = []Rule{
 		Explain: "This command pretends to be a CAPTCHA, a verification step or a fix, but it really downloads and runs a program on your computer. Scam pages ask visitors to paste it into a terminal. It is used to steal passwords and crypto wallets.",
 		Advice:  advNixPaste,
 		Text:    re(`(curl|wget|base64|osascript|\bbash\b|\bsh\b|\bzsh\b|python3?\b)`),
+		And: []*regexp.Regexp{re(`(^|[\s;&|)"'])(#|//|echo\s)[^\n]{0,160}` + bait + `|\s{6,}[^\n/]{0,80}` + bait + `|[\s'"]` + bait + `[^\n/]{0,60}\s*$`),
+			re(`https?://|base64|\|\s*\S*sh\b`)}},
+
+	Rule{ID: "NIX-LURE-WORD", Score: 55, Mitre: "T1204.004", Kinds: []string{KindProc}, IsText: true,
+		Title:   "A command that fetches things talks about a check or a verification",
+		Explain: "A command that downloads or decodes something mentions a verification, a CAPTCHA or a security check. That mix is common in scam commands, but ordinary scripts can look like this too.",
+		Advice:  advNixPaste,
+		Text:    re(`(curl|wget|base64|osascript|\bbash\b|\bsh\b|\bzsh\b|python3?\b)`),
 		And: []*regexp.Regexp{re(`not a robot|i am human|i'm human|captcha|cloudflare|verif(y|ication|ied)\b[^\n]{0,40}(id|code|human|step|#)|human verification|ray id`),
 			re(`https?://|base64|\|\s*\S*sh\b`)}},
 
@@ -123,7 +131,12 @@ var UnixShared = []Rule{
 		"A command talks to a site often used to sneak data out",
 		"The command uses a chat webhook or a paste site. Attackers love those to send your data out or to download their tools.",
 		advNixStop,
-		`discord(app)?\.com/api/webhooks/|api\.telegram\.org/bot\d|hooks\.slack\.com/services/|webhook\.site/|pastebin\.com/raw/|transfer\.sh/|anonfiles\.com|file\.io/|gofile\.io|0x0\.st|paste\.ee/r/|bashupload\.com|oshi\.at`),
+		`discord(app)?\.com/api/webhooks/|api\.telegram\.org/bot\d|hooks\.slack\.com/services/|webhook\.site/|pastebin\.com/raw/|transfer\.sh/|anonfiles\.com|file\.io/|gofile\.io|0x0\.st|paste\.ee/r/|bashupload\.com|oshi\.at|`+dropLinks),
+
+	ux("NIX-EXFIL-API", 52, "T1102",
+		"A command talks to an online service the way remote-control malware does",
+		"The command uses the programming door of a well-known online service (notes, chat, file sharing, a spreadsheet...). Malware uses those doors to receive its orders and send out what it took, because the traffic looks ordinary. People who write scripts and bots use them too.",
+		"Fine if this is your own script or bot. If you don't know where this command came from, say Yes so I stop it.", dropAPIs).only(KindProc),
 
 	ux("NIX-EXFIL-UPLOAD", 74, "T1048",
 		"A command is uploading your private files to the internet",
@@ -318,6 +331,31 @@ var UnixShared = []Rule{
 		Advice:  advNixOff, Fix: "none", Evidence: "{path}",
 		Field: map[string]*regexp.Regexp{"what": re(`^note$`)}},
 
+	Rule{ID: "NIX-LANG-TEMPFILE", Score: 60, Mitre: "T1059", Kinds: []string{KindProc},
+		Title:   "A script was run from a disguised file in the temporary folder",
+		Explain: "A scripting language (Python, Node.js, Ruby...) was told to run a file from the temporary folder that is hidden or whose name does not look like a script (.tmp, .dat, .log...). Programs that hide what they are doing drop their real code there under such a name.",
+		Advice:  "If you just ran a script or a program you trust, you're fine. If this follows a download, a 'coding test' or a file someone sent you: say Yes so I stop it, then change your important passwords from another device.",
+		Text:    re(`(^|[/"'\s])` + langRunner + `\s+(-[\w-]+\s+){0,4}["']?(/tmp/|/var/tmp/|/dev/shm/|/private/tmp/|/private/var/tmp/)([^"'\s]{0,200}\.(tmp|dat|log|bin|txt|db|cache|bak)\b|([^"'\s]{0,200}/)?\.[^/"'\s]+(["'\s]|$))`),
+		Unless:  re(`/tmp/(pip-|npm-|yarn-|pytest-|tox-|ansible)`)},
+
+	Rule{ID: "NIX-LANG-TOOLS", Score: 60, Mitre: "T1059", Kinds: []string{KindProc},
+		Title:    "A script used a tool that looks at your screen, clipboard or saved passwords",
+		Explain:  "A program written in a scripting language (Python, Node.js, Ruby, Java...) started a tool that takes a picture of your screen, reads what you copied, or opens the place where your passwords are kept. Stealers written in those languages work like that; ordinary scripts rarely need it.",
+		Advice:   "If you just ran a script or a program you trust, you're fine. If this follows a download, a 'coding test' or a file someone sent you: say Yes so I stop it, then change your important passwords from another device.",
+		Evidence: "{cmdline}   started through: {ancestors}",
+		Text:     re(`^\s*(/\S*/)?(screencapture|scrot|gnome-screenshot|grim|spectacle|flameshot|pbpaste|wl-paste|csrutil|nscurl|dmidecode)\b|^\s*(/\S*/)?(sh|bash|zsh|dash)\s+-c\s+["']?(/\S*/)?(screencapture|scrot|gnome-screenshot|grim|pbpaste|wl-paste|csrutil|nscurl|security|dscl|secret-tool)\b|\bimport\s+-window\s+root|\bxclip\s[^\n]{0,40}-o\b|\bxsel\s[^\n]{0,20}(-o|--output)\b|\bsecret-tool\s+(search|lookup)|\bnmcli\s[^\n]{0,80}show-secrets|^\s*(/\S*/)?security\s+(find-|dump-|export|unlock-)|^\s*(/\S*/)?dscl\s|\bsqlite3\s[^\n]{0,200}(cookies|login data|logins|keychain|tcc\.db|places\.sqlite|history)`),
+		Field:    map[string]*regexp.Regexp{"ancestors": re(langNix)}},
+
+	ux("BROWSER-DEBUG", 62, "T1185",
+		"Your browser was started with a remote control switched on",
+		"A program started your browser with a special option that lets another program drive it, or with an add-on loaded from a folder instead of the store. Password stealers use this to copy the logins your browser keeps open. Web developers and testing tools use it too.",
+		advBrowser, browserSwitch).and(browserName).unless(browserTool).only(KindProc).dyn(byStarter(62, 76, reOddStarterNix)),
+
+	ux("BROWSER-HIDDEN", 78, "T1185",
+		"Your browser was started invisibly, under remote control",
+		"A program started your browser without any window, with the option that lets another program drive it. You cannot see it, but it can use the accounts you are logged in to.",
+		advBrowser, `--headless\b|--window-position=-\d{4,}`).and(browserName, browserSwitch).unless(browserTool).only(KindProc).dyn(byStarter(78, 86, reOddStarterNix)),
+
 	// --------------------------------------------------------------- downloads
 	Rule{ID: "DL-NIX-DOUBLE", Score: 80, Mitre: "T1036.007", Kinds: []string{KindDownload},
 		Title:   "You downloaded a program disguised as a document",
@@ -330,6 +368,8 @@ var UnixShared = []Rule{
 		Explain: "This kind of file can run commands on your computer as soon as you open it. Normal documents, photos and videos don't use these formats.",
 		Advice:  "Only open it if you were expecting it and you trust where it came from.",
 		Text:    re(`\.(desktop|command|scpt|scptd|terminal|workflow|action|sh|run|elf|jar)$`)},
+
+	downloadSourceRule("computer"),
 }
 
 var (

@@ -87,19 +87,20 @@ downloaded from this page or built yourself. To undo it, remove the folder from 
 
 ## What he detects
 
-Each detection has a 0-100 score and a [MITRE ATT&CK](https://attack.mitre.org/) technique. About 130 on
-Windows, 60 on Linux, 60 on macOS.
+Each detection has a 0-100 score and a [MITRE ATT&CK](https://attack.mitre.org/) technique. About 140 on
+Windows, 70 on Linux, 65 on macOS.
 
 | Family | Windows | Linux | macOS |
 |---|---|---|---|
-| Fake CAPTCHA / "paste this command" | Run box, Explorer address bar, clipboard | commands pasted in a terminal, clipboard | same, plus fake password windows |
+| Fake CAPTCHA / "paste this command" | Run box, Explorer address bar, clipboard, and "copied from a web page, then run" | commands pasted in a terminal, clipboard | same, plus fake password windows |
 | Download and run | PowerShell, mshta, certutil, bitsadmin, ... | a downloader feeding a shell (the pipeline is rebuilt), encoded commands | same |
 | Coming back at every start | Run keys, Startup folder, tasks, services, Winlogon, WMI | autostart entries, systemd units and timers, cron, shell start-up files | LaunchAgents, LaunchDaemons, cron, login plug-ins |
-| Password and wallet theft | password store dumps, browser files, Wi-Fi keys | **which program opens** browser passwords, keyrings, SSH keys, wallets | keychain dumps, fake password prompts, browser and wallet files read from commands |
+| Password and wallet theft | password store dumps, browser files, Wi-Fi keys, browser put under remote control, browser's login lock switched off | **which program opens** browser passwords, keyrings, SSH keys, wallets | keychain dumps, fake password prompts, browser and wallet files read from commands |
 | Ransomware | shadow copies and backups deleted, ransom notes | bait files, mass renames, ransom notes, backups deleted | bait files, mass renames, ransom notes |
 | Defences switched off | Defender, firewall, UAC, logs wiped | firewall and protections stopped, logs wiped, history hidden | download warning removed, privacy permissions edited |
 | Accounts and remote access | new accounts and administrators, remote desktop | new accounts, new login keys, sudo rules | new administrators, remote login, screen sharing |
-| Other | miners, tunnels, impostor system programs, disguised downloads | miners, tunnels, remote shells, programs run from temporary folders, disguised downloads | same |
+| Other | miners, tunnels, impostor system programs, disguised downloads, downloads from sites attackers like | miners, tunnels, remote shells, programs run from temporary folders, disguised downloads | same |
+| Scripts and online services | Python, Node.js and other script languages doing unusual things; unusual programs contacting Telegram, Discord, paste sites, crypto networks | script languages running disguised files or grabbing the screen, clipboard or passwords; commands using those services | same as Linux |
 
 Score to mood: below 30 only goes in the notebook, 30-49 calm, 50-69 suspicious, 70-89 angry, 90+ furious.
 
@@ -129,7 +130,8 @@ start-up entry), tells you exactly what he will stay quiet about, and keeps watc
 
 ```
 pawlice allow list                                   what is allowed
-pawlice allow add NIX-TMP-EXEC --program mytool      add an exception by hand
+pawlice allow add NIX-TMP-EXEC --program mytool      add an exception by hand (lasts 5 years)
+pawlice allow add NIX-TMP-EXEC --program mytool +30d same, for 30 days (+5y +6M +2w +30d +12h +45m +90s +forever)
 pawlice allow remove 2                               take one back
 pawlice rules off NIX-HISTORY                        switch a whole rule off (on again: rules on)
 ```

@@ -23,6 +23,73 @@ type Allow struct {
 	Text    string    `json:"text,omitempty"`    // exact command, entry or file name (long ones are stored as a fingerprint)
 	Label   string    `json:"label,omitempty"`   // plain words, for people
 	Added   time.Time `json:"added"`
+	Until   time.Time `json:"until,omitzero"` // when it stops counting; zero = it never does
+}
+
+// Expired reports whether the exception has run out.
+func (a *Allow) Expired(now time.Time) bool { return !a.Until.IsZero() && now.After(a.Until) }
+
+// Lasts says in plain words until when the exception counts.
+func (a *Allow) Lasts(now time.Time) string {
+	switch {
+	case a.Until.IsZero():
+		return "always"
+	case a.Expired(now):
+		return "ran out"
+	case a.Until.Sub(now) < 48*time.Hour:
+		return a.Until.Format("2006-01-02 15:04")
+	}
+	return a.Until.Format("2006-01-02")
+}
+
+// DefaultSpan is how long an exception added from the command line lasts
+// when no duration is given.
+const DefaultSpan = "+5y"
+
+// ParseSpan reads a duration such as +5y, +6M, +2w, +30d, +12h, +45m or +90s
+// (y years, M months, w weeks, d days, h hours, m minutes, s seconds; mind the
+// capital M for months) and returns the moment it ends, counted from now.
+// "forever" gives the zero time: no end.
+func ParseSpan(s string, now time.Time) (time.Time, error) {
+	bad := fmt.Errorf("%q is not a duration I understand. Write + a number and a unit: +5y (years), +6M (months), +2w (weeks), +30d (days), +12h (hours), +45m (minutes), +90s (seconds), or +forever", s)
+	t := strings.TrimPrefix(strings.TrimSpace(s), "+")
+	switch strings.ToLower(t) {
+	case "forever", "always":
+		return time.Time{}, nil
+	}
+	if len(t) < 2 {
+		return now, bad
+	}
+	n := 0
+	for _, c := range t[:len(t)-1] {
+		if c < '0' || c > '9' || n > 100000000 {
+			return now, bad
+		}
+		n = n*10 + int(c-'0')
+	}
+	if n == 0 {
+		return now, bad
+	}
+	var end time.Time
+	switch t[len(t)-1] {
+	case 'y', 'Y':
+		end = now.AddDate(min(n, 5000), 0, 0)
+	case 'M':
+		end = now.AddDate(0, min(n, 60000), 0)
+	case 'w', 'W':
+		end = now.AddDate(0, 0, 7*min(n, 250000))
+	case 'd', 'D':
+		end = now.AddDate(0, 0, min(n, 1800000))
+	case 'h', 'H':
+		end = now.Add(time.Duration(n) * time.Hour)
+	case 'm':
+		end = now.Add(time.Duration(n) * time.Minute)
+	case 's', 'S':
+		end = now.Add(time.Duration(n) * time.Second)
+	default:
+		return now, bad
+	}
+	return end, nil
 }
 
 // The ways an exception can recognise something.
@@ -33,6 +100,7 @@ const (
 	ByEntry   = "entry"   // this exact start-up entry, setting or line
 	ByFile    = "file"    // a file with this name
 	BySame    = "same"    // the exact same thing happening again
+	BySite    = "site"    // downloads from this site
 )
 
 // identity is everything stable we know about what an alert is about. An
@@ -115,9 +183,10 @@ func (e *Engine) sameProgram(want, got string) bool {
 
 // allowedLocked reports whether an exception covers this. e.mu must be held.
 func (e *Engine) allowedLocked(rule string, id identity) bool {
+	now := time.Now()
 	for i := range e.allows {
 		a := &e.allows[i]
-		if !strings.EqualFold(a.Rule, rule) {
+		if !strings.EqualFold(a.Rule, rule) || a.Expired(now) {
 			continue
 		}
 		if a.By == ByRule {
@@ -153,6 +222,10 @@ func (e *Engine) identify(r *Rule, ev *Event) identity {
 			t = ev.F("cmdline")
 		}
 		id.text = NormText(t)
+		if r != nil && r.ID == DownloadSourceID {
+			_, site, _ := originHit(ev)
+			id.text = "site:" + site
+		}
 	case KindAccess, KindFiles:
 		id.text = NormText(ev.F("path"))
 	default:
@@ -207,6 +280,13 @@ func (e *Engine) propose(r *Rule, ev *Event, id identity) *Allow {
 	case KindClipboard:
 		return textual(ByCommand, "this exact copied text")
 	case KindDownload:
+		if r.ID == DownloadSourceID {
+			if id.text == "site:" {
+				return nil
+			}
+			a.By, a.Text, a.Label = BySite, id.text, "downloads from the site "+strings.TrimPrefix(id.text, "site:")
+			return a
+		}
 		return textual(ByFile, "a downloaded file named")
 	case KindAccess:
 		if id.program == "" {
@@ -266,7 +346,7 @@ func sameAllow(a, b *Allow) bool {
 }
 
 // AddAllow stores an exception and returns it with its number. Adding the
-// same one twice keeps a single copy.
+// same one twice keeps a single copy, with the duration given last.
 func AddAllow(path string, a Allow) (Allow, error) {
 	list, err := LoadAllow(path)
 	if err != nil {
@@ -275,7 +355,11 @@ func AddAllow(path string, a Allow) (Allow, error) {
 	max := 0
 	for i := range list {
 		if sameAllow(&list[i], &a) {
-			return list[i], nil
+			if list[i].Until.Equal(a.Until) {
+				return list[i], nil
+			}
+			list[i].Until = a.Until
+			return list[i], saveAllow(path, list)
 		}
 		if list[i].N > max {
 			max = list[i].N

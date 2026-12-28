@@ -48,7 +48,7 @@ func Catalog(os string, custom []Rule) []Entry {
 
 var kindWords = map[string]string{
 	KindProc: "programs and commands as they start", KindScript: "PowerShell scripts as they run", KindRunMRU: "what is typed in the Run box (Win+R)",
-	KindClipboard: "text that lands in the clipboard", KindDownload: "new files in the Downloads folder", KindWinEvent: "Windows event log records",
+	KindClipboard: "text that lands in the clipboard", KindDownload: "new files in the Downloads folder (their name, and the site they came from)", KindWinEvent: "Windows event log records",
 	KindAccess: "programs opening files that hold secrets", KindFiles: "what happens to the documents folders",
 }
 
@@ -119,6 +119,11 @@ func describeRule(r *Rule, os string) string {
 	sort.Strings(fs)
 	for _, k := range fs {
 		cond(fmt.Sprintf("UNLESS the field %q matches:", k), pat(r.FieldUnless[k].String()))
+	}
+	if r.When != "" {
+		for _, l := range strings.Split(r.When, "\n") {
+			b.WriteString("  " + l + "\n")
+		}
 	}
 	if r.Custom != nil {
 		cond("AND a built-in check written in code agrees", "(see the rule's source in the rules/ folder of the repository)")

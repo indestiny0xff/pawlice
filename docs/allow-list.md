@@ -29,6 +29,7 @@ watched: the same program doing something *else* suspicious is still reported.
 | A program opening saved passwords, keys or a wallet (Linux) | that program, for that kind of secret | your backup tool reading browser passwords |
 | Something set to start by itself, a setting, a line in a config file | that **exact entry** (place, name and content) | this start-up entry with this command; if the command changes, he warns again |
 | A downloaded file | a file with that name | |
+| A download from a site attackers like (`DL-SOURCE`) | that **exact site** | `my-tool.pages.dev`; another `pages.dev` site still warns |
 | A record in a Windows log | the program that caused it, or the exact same event | |
 
 Why the difference between the first two rows: tools like a shell or PowerShell run whatever they are told.
@@ -51,10 +52,38 @@ pawlice allow add <warning number>       allow what that warning was about (same
 pawlice allow add <RULE> --program <path or name> [--parent <name>]
 pawlice allow add <RULE> --command "<exact command>"
 pawlice allow add <RULE> --file <name>
+pawlice allow add DL-SOURCE --site <site name>
 pawlice allow remove <number>            take one back          (pawlice allow remove all: every one)
 ```
 
 `pawlice whitelist ...` is the same command.
+
+### How long an exception lasts
+
+End any `pawlice allow add ...` with a duration: `+`, a number of your choice, and a unit.
+
+| Write | Means |
+|---|---|
+| `+5y` | 5 years |
+| `+6M` | 6 months (capital M) |
+| `+2w` | 2 weeks |
+| `+30d` | 30 days |
+| `+12h` | 12 hours |
+| `+45m` | 45 minutes (small m) |
+| `+90s` | 90 seconds |
+| `+forever` | no end date |
+
+```
+pawlice allow add NIX-TMP-EXEC --program mytool +30d
+pawlice allow add 1766930000000-3 +2w
+```
+
+- Without a duration, an exception added from the command line lasts **5 years**.
+- The **Always allow** button in the cat's window has no end date.
+- When the time is up the exception is **not deleted**: it stays in `pawlice allow list`, marked `ran out`, and
+  simply stops counting, so the cat warns again. Add the same thing again to switch it back on with a new
+  duration, or remove it with `pawlice allow remove <number>`.
+- Adding something that is already in the list only changes its duration.
 
 A bare program name (`--program backup-tool`) matches that name in any folder; a full path matches only that
 path. On Windows, upper and lower case are ignored.

@@ -104,6 +104,7 @@ type Rule struct {
 	Custom      func(*Event) bool
 	DynScore    func(*Event) int // overrides Score; <=0 means "no match"
 
+	When      string // plain words for "pawlice docs", when the check is written in code
 	Evidence  string // template like "{image} -> {targetimage}"
 	Cooldown  time.Duration
 	Threshold int // need this many hits ...

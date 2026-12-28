@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -24,11 +25,45 @@ func attachConsole() {
 	if h, _ := windows.GetStdHandle(windows.STD_OUTPUT_HANDLE); h != 0 && h != windows.InvalidHandle {
 		return // output is already redirected somewhere
 	}
-	if windows.NewLazySystemDLL("kernel32.dll").NewProc("AttachConsole").Call(^uintptr(0)); true {
+	if r, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("AttachConsole").Call(^uintptr(0)); r != 0 {
 		if f, err := os.OpenFile("CONOUT$", os.O_WRONLY, 0); err == nil {
 			os.Stdout, os.Stderr = f, f
+			borrowed = true
+			fmt.Println() // the terminal has already printed its prompt: start on a fresh line
 		}
 	}
+}
+
+// borrowed is set when the text is printed in a terminal we attached to.
+var borrowed bool
+
+// done ends a text command. A terminal does not wait for a windowed program:
+// it prints its prompt first and our text lands after it, which leaves the
+// cursor on an empty line as if the command were still running. Pressing
+// Enter for the user makes the terminal draw its prompt again.
+func done(code int) {
+	if borrowed {
+		type keyRecord struct {
+			Type   uint16
+			_      uint16
+			Down   int32
+			Repeat uint16
+			VKey   uint16
+			Scan   uint16
+			Char   uint16
+			State  uint32
+		}
+		name, _ := windows.UTF16PtrFromString("CONIN$")
+		if h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE,
+			windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, 0, 0); err == nil {
+			keys := [2]keyRecord{{Type: 1, Down: 1, Repeat: 1, VKey: 0x0D, Scan: 0x1C, Char: 13}, {Type: 1, Repeat: 1, VKey: 0x0D, Scan: 0x1C, Char: 13}}
+			var n uint32
+			windows.NewLazySystemDLL("kernel32.dll").NewProc("WriteConsoleInputW").Call(uintptr(h),
+				uintptr(unsafe.Pointer(&keys[0])), 2, uintptr(unsafe.Pointer(&n)))
+			windows.CloseHandle(h)
+		}
+	}
+	os.Exit(code)
 }
 
 func main() {
@@ -70,28 +105,32 @@ func main() {
 		attachConsole()
 		n, _ := strconv.Atoi(arg)
 		guard.RunDebug(n)
+		done(0)
 	case "render":
 		attachConsole()
 		if err := ui.RenderSamples(arg, 2); err != nil {
 			fmt.Println(err)
 		}
+		done(0)
 	case "docs":
 		attachConsole()
-		os.Exit(cli.Docs(os.Args[2:]))
+		done(cli.Docs(os.Args[2:]))
 	case "rules":
 		attachConsole()
-		os.Exit(cli.Rules(os.Args[2:]))
+		done(cli.Rules(os.Args[2:]))
 	case "try":
 		attachConsole()
-		os.Exit(cli.Try(os.Args[2:]))
+		done(cli.Try(os.Args[2:]))
 	case "allow", "whitelist":
 		attachConsole()
-		os.Exit(cli.Allow(os.Args[2:]))
+		done(cli.Allow(os.Args[2:]))
 	case "version":
 		attachConsole()
 		fmt.Println(core.Name, core.Version)
+		done(0)
 	default:
 		attachConsole()
 		fmt.Println("usage: pawlice [setup | notebook | demo [1-4] | debug [seconds] | docs | rules | allow | try <command> | uninstall | version]")
+		done(1)
 	}
 }

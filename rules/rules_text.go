@@ -2,6 +2,7 @@ package rules
 
 import (
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -19,6 +20,35 @@ const (
 	lolTool = `(powershell|pwsh|mshta|cmd(\.exe)?["']?\s+/[ck]|curl|msiexec|rundll32|regsvr32|wscript|cscript|bitsadmin|certutil|conhost|finger|ssh|forfiles)`
 	lolArgs = `(https?://|-e(nc|ncodedcommand|c)?\s+["']?[a-z0-9+/]{20,}|-w(in(dowstyle)?)?\s+(h(id(den)?)?|1)\b|\biex\b|invoke-|\|\s*\w|javascript:|vbscript:|frombase64|downloadstring|\\\\[\w.-]+@(ssl|\d+)\\)`
 	lure    = `(not\s+a\s+robot|re-?captcha|captcha|verif(y|ication|ied)|human|cloudflare|ray\s*id|antibot|ddos\s+protection|security\s+check|✅|☑|✔|access\s+granted|press\s+enter)`
+	// What a ClickFix page shows the visitor: whole phrases, not single words.
+	bait = `(not\s+a\s+robot|i\s*('|a)m\s+(a\s+)?human|re-?captcha|captcha|human\s+verif\w*|verif(y|ication|ied)\b[^\n]{0,40}(\bid\b|code|human|step|hash|#|\d{3,})|verification\s+(complete\w*|success\w*|passed|required)|verify\s+(you|that\s+you|to\s+continue)|cloudflare\s+(verif\w*|check|protect\w*|unique|id\b)|ray\s*id|antibot|ddos\s+protection|security\s+check|access\s+granted|press\s+enter|✅|☑|✔)`
+	// ...and where it shows it: text meant for the person, not for the computer.
+	// After a comment mark or an echo, after a long run of spaces that pushes the
+	// real command out of sight, or as plain words at the very end.
+	baitShown = `(^|[\s;&|)"'])(#|//|rem\s|::|echo\s)[^\n]{0,160}` + bait + `|\s{6,}[^\n/]{0,80}` + bait + `|[\s'"]` + bait + `[^\n/]{0,60}\s*$`
+	// A browser told to obey another program, or to load an add-on from a folder.
+	browserSwitch = `--(remote-debugging-(port|pipe)|load-extension|start-debugger-server)(=|\s|"|'|$)`
+	browserName   = `(^|[\\/"'\s])(chrome|msedge|brave|vivaldi|opera|chromium|firefox|google[ -]chrome(-\w+)?|chromium-browser|brave[ -]browser(-\w+)?|microsoft[ -]edge(-\w+)?|vivaldi-\w+)(\.exe)?["']?(\s|$)`
+	// Testing and developer tools start a browser this way all day, each with a
+	// throwaway profile they name themselves; --type= is the browser's own helpers.
+	browserTool = `--type=|puppeteer|playwright|scoped_dir|chromedriver|--test-type|selenium|cypress|lighthouse|karma-|js-debug|\.vscode|vscode-|workspacestorage|webdriver|wdio|testcafe|\bbuild[\\/](chrome|chromium)|chrome-for-testing|\.cache[\\/]ms-playwright`
+	// Addresses from the lolC2 list (https://lolc2.github.io) that are precise
+	// enough to recognise inside a command.
+	// dropLinks: nearly always bad news when a command uses them.
+	dropLinks = `cdn\.discordapp\.com/attachments/|discord(app)?\.com/api/v\d+/(channels|guilds)/|[\w-]+\.trycloudflare\.com|[\w-]+\.cfargotunnel\.com|\.translate\.goog|pastebin\.com/api/|t\.me/s/|\.(infura\.io|alchemy\.com)/v[23]/|rpc\.ankr\.com/|-rpc\.publicnode\.com|bsc-dataseed\d*\.binance\.org|\.quiknode\.pro|llamarpc\.com|1rpc\.io/|\.drpc\.org|blastapi\.io|getblock\.io|nodereal\.io|gateway\.tenderly\.co|moralis-nodes\.com|mainnet-beta\.solana\.com|helius-rpc\.com|api\.trongrid\.io|toncenter\.com/api|tonapi\.io/v\d|blockchain\.info/(rawaddr|address|q/)|mempool\.space/api/|blockstream\.info/api/|api\.blockchair\.com|api\.blockcypher\.com/v1/`
+	// dropAPIs: services with honest scripted uses as well.
+	dropAPIs = `slack\.com/api/(chat\.|files\.|conversations\.)|api\.notion\.com/v1/|api\.trello\.com/1/|app\.asana\.com/api/|(api|content)\.dropboxapi\.com/2/files/|api\.(x|twitter)\.com/[12]|oauth\.reddit\.com/api/|\.firebaseio\.com/[^\s"']{0,200}\.json|sheets\.googleapis\.com/v4/spreadsheets/|slides\.googleapis\.com/v1/presentations/|gmail\.googleapis\.com/gmail/v1/users/me/(messages|drafts)|www\.googleapis\.com/upload/drive/|graph\.microsoft\.com/(v1\.0|beta)/me/(drive|messages|mailfolders)|api\.onedrive\.com/v1\.0/shares/|api\.zoom\.us/v2/chat/|zulipchat\.com/api/v1/|matrix\.org/_matrix/client/|lichess\.org/api/(bot|challenge|stream)|virustotal\.com/api/v[23]/[^\s"']{0,200}comments|webexapis\.com/v1/messages|\.atlassian\.net/rest/api/2/(issue|attachment)|api\.spotify\.com/v1/|api(-v2)?\.soundcloud\.com/|strava\.com/api/v3/activities`
+	// Programs that run code written in a scripting language. A stealer written
+	// in Python or JavaScript shows up as one of these (or, once packed into a
+	// single file, as a program in a downloads or temporary folder).
+	langWin    = `(^|[\\/])(python[\d.]*w?|pyw?|node|nodejs|bun|deno|rubyw?|perl|wperl|php|php-cgi|lua[\d.]*|luajit|javaw?|rscript|tclsh[\d.]*|wish[\d.]*|autoit3(_x64)?|autohotkey\w*)\.exe(\s|$)`
+	oddDirWin  = `\\(temp|tmp|downloads)\\[^<]*\.exe(\s|$)|\\users\\public\\[^<]*\.exe(\s|$)`
+	langNix    = `(^|/)(python[\d.]*|node|nodejs|bun|deno|ruby[\d.]*|perl[\d.]*|php[\d.]*|lua[\d.]*|luajit|java|rscript|tclsh[\d.]*)(\s|$)`
+	langRunner = `(python[\d.]*w?|pyw?|node|nodejs|bun|deno|rubyw?|perl|php|lua[\d.]*|luajit|rscript|tclsh[\d.]*)(\.exe)?["']?`
+	// what build tools legitimately ask Windows
+	langDevOK  = `visualstudio|visual studio|windows kits|vswhere|node-gyp|msbuild|\\microsoft\\(netframework|windows nt\\currentversion\\fonts)|chocolatey|\bwhere(\.exe)?\s`
+	advLang    = "If you just ran a script or a program you trust, you're fine. If this follows a download, a 'coding test' or a file someone sent you: say Yes so I stop it, run a full scan, then change your important passwords from another device."
+	advBrowser = "If you are not a developer testing a website, say Yes so I stop it, then change your important passwords from another device and log out of your accounts everywhere."
 )
 
 // TextRules look at command lines, PowerShell script blocks, the Run box and
@@ -28,7 +58,12 @@ var TextRules = []Rule{
 	tx("CF-LURE", 95, "T1204.004",
 		"This is the fake \"I'm not a robot\" trick!",
 		"This command pretends to be a CAPTCHA or a verification step, but it really downloads and runs a program on your PC. The trick is called ClickFix and it is used to steal passwords and crypto wallets.",
-		advPw, lolTool).and(lure, lolArgs).only(KindRunMRU, KindClipboard, KindProc),
+		advPw, lolTool).and(baitShown, lolArgs).only(KindRunMRU, KindClipboard, KindProc, KindScript),
+
+	tx("LURE-WORD", 55, "T1204.004",
+		"A command that fetches or hides things talks about a check or a verification",
+		"A Windows tool was run with options that download or hide things, and the command mentions a verification, a CAPTCHA or a security check. That mix is common in scam commands, but ordinary scripts can look like this too.",
+		advScam, lolTool).and(lure, lolArgs).only(KindRunMRU, KindProc),
 
 	tx("CF-RUN", 72, "T1204.004",
 		"A risky command was run from the Run box",
@@ -123,6 +158,46 @@ var TextRules = []Rule{
 		advPw,
 		`(google\\chrome|microsoft\\edge|bravesoftware|opera software|vivaldi)[^\n]{0,120}(login data|\\cookies|web data|local state)|firefox\\profiles[^\n]{0,120}(logins\.json|key4\.db|cookies\.sqlite)|cryptunprotectdata|security\.cryptography\.protecteddata\]::unprotect`),
 
+	tx("BROWSER-DEBUG", 62, "T1185",
+		"Your browser was started with a remote control switched on",
+		"A program started your browser with a special option that lets another program drive it, or with an add-on loaded from a folder instead of the store. Password stealers use this to copy the logins your browser keeps open. Web developers and testing tools use it too.",
+		advBrowser, browserSwitch).and(browserName).unless(browserTool).only(KindProc, KindScript, KindRunMRU).dyn(byStarter(62, 76, reOddStarterWin)),
+
+	tx("BROWSER-HIDDEN", 78, "T1185",
+		"Your browser was started invisibly, under remote control",
+		"A program started your browser without any window, with the option that lets another program drive it. You cannot see it, but it can use the accounts you are logged in to.",
+		advBrowser, `--headless\b|--window-position=-\d{4,}`).and(browserName, browserSwitch).unless(browserTool).only(KindProc, KindScript, KindRunMRU).dyn(byStarter(78, 86, reOddStarterWin)),
+
+	// ------------------------------------------- scripts doing unusual things
+	Rule{ID: "LANG-RECON", Score: 68, Mitre: "T1082", Kinds: []string{KindProc}, Threshold: 3, Window: 2 * time.Minute,
+		Title:   "A script is taking stock of your PC",
+		Explain: "A program written in a scripting language (Python, Node.js, Ruby, Java...) or started from a downloads or temporary folder ran several Windows commands in a row that list who you are, what your PC is made of and what is running. Password stealers do this first, to decide what to take and to check that nobody is studying them.",
+		Advice:  advLang, Evidence: "{cmdline}   started through: {ancestors}",
+		Text:   re(`\b(whoami|systeminfo|nltest|cmdkey|vaultcmd|quser|qwinsta|getmac|tasklist)(\.exe)?\b|\bnet1?(\.exe)?\s+(user|localgroup|group|accounts|view|share|session)\b|\bwmic(\.exe)?\s[^\n]{0,80}(csproduct|bios|baseboard|computersystem|videocontroller|diskdrive|\bos\s+get|securitycenter2|process\s+get)|\breg(\.exe)?\s+query\s[^\n]{0,160}(machineguid|\\uninstall|productid|\\cryptography)|\bnetsh(\.exe)?\s+wlan\s+show|get-clipboard|get-(wmiobject|ciminstance)\s[^\n]{0,60}win32_(videocontroller|computersystem|bios|baseboard|product\b)|\bipconfig(\.exe)?\s+/all|\barp(\.exe)?\s+-a|\bnetstat(\.exe)?\s+-`),
+		Field:  map[string]*regexp.Regexp{"ancestors": re(langWin + `|` + oddDirWin)},
+		Unless: re(langDevOK)},
+
+	Rule{ID: "LANG-KILL", Score: 60, Mitre: "T1489", Kinds: []string{KindProc},
+		Title:   "A script force-closed your browser or a chat or wallet app",
+		Explain: "A program written in a scripting language, or started from a downloads or temporary folder, forced your browser, a chat app or a crypto wallet to close. Stealers do that to unlock the files where those apps keep your logins, so that they can copy them.",
+		Advice:  advLang, Evidence: "{cmdline}   started through: {ancestors}",
+		Text:  re(`\b(taskkill(\.exe)?\s[^\n]{0,80}|stop-process\s[^\n]{0,60})(chrome|msedge|firefox|brave|opera|vivaldi|telegram|discord|exodus|atomic|electrum|metamask|steam|whatsapp|signal)`),
+		Field: map[string]*regexp.Regexp{"ancestors": re(langWin + `|` + oddDirWin)}},
+
+	Rule{ID: "LANG-TOOLS", Score: 58, Mitre: "T1059", Kinds: []string{KindProc},
+		Title:   "A script started a Windows tool that scripts rarely need",
+		Explain: "A program written in a scripting language (Python, Node.js, Ruby, Java...) started a Windows tool used to change how the PC starts, hide files, erase traces or run code in disguise. Ordinary scripts almost never do that.",
+		Advice:  advLang, Evidence: "{cmdline}   started through: {ancestors}",
+		Text:   re(`^\s*["']?([a-z]:\\[^"'\n]{0,120}\\)?(mshta|rundll32|regsvr32|bitsadmin|certutil|vssadmin|wevtutil|bcdedit|cmstp|installutil|wscript|cscript)(\.exe)?["']?\s+\S|\bschtasks(\.exe)?\s[^\n]{0,40}/create|\breg(\.exe)?\s+(add|save|import)\s|\battrib(\.exe)?\s[^\n]{0,20}\+[hs]\b|\bsc(\.exe)?\s+(create|config)\s|powershell[^\n]{0,80}\s-(e|enc|encodedcommand|w\s+h\w*|windowstyle\s+h\w*)\s`),
+		Field:  map[string]*regexp.Regexp{"ancestors": re(langWin)},
+		Unless: re(langDevOK)},
+
+	Rule{ID: "LANG-TEMPFILE", Score: 60, Mitre: "T1059", Kinds: []string{KindProc},
+		Title:   "A script was run from a disguised file in the temporary folder",
+		Explain: "A scripting language (Python, Node.js, Ruby...) was told to run a file from the temporary folder whose name does not look like a script (.tmp, .dat, .log...). Programs that hide what they are doing drop their real code there under such a name.",
+		Advice:  advLang,
+		Text:    re(`(^|[\\/"'\s])` + langRunner + `\s+(-[\w-]+\s+){0,4}["']?[^"'\s]{0,200}\\(temp|tmp)\\[^"'\s]{0,200}\.(tmp|dat|log|bin|txt|db|cache|bak|ini|cfg)\b`)},
+
 	tx("WIFI-PW", 62, "T1552.001",
 		"Your saved Wi-Fi passwords were displayed",
 		"A command asked Windows to show your saved Wi-Fi passwords in clear text.",
@@ -155,7 +230,12 @@ var TextRules = []Rule{
 		"A command talks to a site often used to sneak data out",
 		"The command uses a chat webhook or a paste site. Attackers love those to send your data out or to download their tools.",
 		advScan,
-		`discord(app)?\.com/api/webhooks/|api\.telegram\.org/bot\d|hooks\.slack\.com/services/|webhook\.site/|pastebin\.com/raw/|transfer\.sh/|anonfiles\.com|file\.io/|gofile\.io|0x0\.st|paste\.ee/r/`),
+		`discord(app)?\.com/api/webhooks/|api\.telegram\.org/bot\d|hooks\.slack\.com/services/|webhook\.site/|pastebin\.com/raw/|transfer\.sh/|anonfiles\.com|file\.io/|gofile\.io|0x0\.st|paste\.ee/r/|`+dropLinks),
+
+	tx("EXFIL-API", 52, "T1102",
+		"A command talks to an online service the way remote-control malware does",
+		"The command uses the programming door of a well-known online service (notes, chat, file sharing, a spreadsheet...). Malware uses those doors to receive its orders and send out what it took, because the traffic looks ordinary. People who write scripts and bots use them too.",
+		advDev, dropAPIs).only(KindProc, KindScript, KindRunMRU),
 
 	tx("WMI-PERSIST", 78, "T1546.003",
 		"A hidden trigger was planted in Windows (WMI)",
@@ -435,4 +515,21 @@ var amplifiers = []amp{
 	{`-nop(rofile)?\b`, "no profile"},
 	{`-e(xecution)?p(olicy)?\s+(bypass|unrestricted)`, "safety policy bypassed"},
 	{`-noni(nteractive)?\b`, "non-interactive"},
+}
+
+// A browser put under remote control is more worrying when the program that
+// started it is a script runner or sits in a folder where downloads and
+// temporary files land.
+var (
+	reOddStarterWin = re(`\\(wscript|cscript|mshta|rundll32|regsvr32)\.exe|\\(temp|tmp|downloads)\\|\\users\\public\\|\\programdata\\[^\\"]+\.exe|\\appdata\\roaming\\[^\\"]+\.exe`)
+	reOddStarterNix = re(`^["']?(/tmp/|/var/tmp/|/dev/shm/|/private/tmp/|/users/shared/|/(home|users)/[^/]+/(downloads/|\.[^/]+/))|\b(curl|wget)\b`)
+)
+
+func byStarter(normal, odd int, starter *regexp.Regexp) func(*Event) int {
+	return func(e *Event) int {
+		if e != nil && starter.MatchString(e.F("parent")) {
+			return odd
+		}
+		return normal
+	}
 }

@@ -31,10 +31,23 @@ type agent struct {
 	eng   *rules.Engine
 	demo  bool
 	mine  map[string]bool // alerts raised by the cat itself (clipboard, Downloads)
+	// what was copied lately, to recognise "copied, then run"
+	pasted rules.Pasted
 }
 
 func (a *agent) push(al *rules.Alert) {
-	if al == nil || al.Level < rules.LevelCurious {
+	if al == nil {
+		return
+	}
+	a.mu.Lock()
+	own := a.mine[al.ID]
+	a.mu.Unlock()
+	if !own {
+		// here the system does not say which program the text was copied from,
+		// and pasting commands from a manual is everyday work: say it, don't raise the alarm
+		a.pasted.Mark(al, time.Now(), false)
+	}
+	if al.Level < rules.LevelCurious {
 		return
 	}
 	a.mu.Lock()
@@ -235,6 +248,7 @@ func (a *agent) watchClipboard() {
 		if len(text) < 12 || len(text) > 6000 {
 			continue
 		}
+		a.pasted.Note(text, "", time.Now())
 		a.local(a.eng.Evaluate(&rules.Event{Kind: rules.KindClipboard, Source: "Clipboard", Text: text, Time: time.Now()}))
 	}
 }
@@ -257,8 +271,10 @@ func (a *agent) watchDownloads() {
 			if first || known[n] || strings.HasSuffix(low, ".part") || strings.HasSuffix(low, ".crdownload") || strings.HasSuffix(low, ".download") || strings.HasPrefix(n, ".") {
 				continue
 			}
-			a.local(a.eng.Evaluate(&rules.Event{Kind: rules.KindDownload, Source: "Downloads folder", Text: n, Time: time.Now(),
-				Fields: map[string]string{"path": filepath.Join(dir, n)}}))
+			link, page := fileOrigin(filepath.Join(dir, n))
+			ev := rules.DownloadEvent(n, filepath.Join(dir, n), link, page)
+			ev.Time = time.Now()
+			a.local(a.eng.Evaluate(ev))
 		}
 		known, first = cur, false
 		time.Sleep(3 * time.Second)

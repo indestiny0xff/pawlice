@@ -253,6 +253,13 @@ var Watches = []Watch{
 		Explain: "One of the Windows services that protect this PC (antivirus, firewall, security centre or activity log) was set to never start again.",
 		Advice:  advPw},
 
+	{ID: "BROWSER-LOCK-OFF", Group: GroupSettings, Type: WRegNamed, Hives: both, Every: 10, Base: 85, Mitre: "T1562.001",
+		Paths: []string{`SOFTWARE\Policies\Google\Chrome`, `SOFTWARE\Policies\Microsoft\Edge`, `SOFTWARE\Policies\BraveSoftware\Brave`},
+		Names: []string{"ApplicationBoundEncryptionEnabled"}, Cond: isVal("0"),
+		Title:   "The lock on your browser's saved logins was switched off",
+		Explain: "Your browser locks its saved passwords and login cookies so that only the browser itself can open them. A setting was just changed to remove that lock. No normal program does this; password stealers do, so that they can read everything the next time the browser starts.",
+		Advice:  "Say Yes so I put the lock back. Then run a full scan with Windows Security and change your important passwords from another device."},
+
 	{ID: "UAC-OFF", Group: GroupSettings, Type: WRegNamed, Hives: hklm, Every: 5, Base: 80, Mitre: "T1548.002",
 		Paths: []string{cv + `\Policies\System`}, Names: []string{"EnableLUA", "ConsentPromptBehaviorAdmin", "PromptOnSecureDesktop"},
 		Cond: isVal("0"),

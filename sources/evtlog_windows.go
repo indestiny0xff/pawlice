@@ -248,6 +248,13 @@ func parse(c Channel, text string) *rules.Event {
 	asProc := func(image, cmd, parent string) {
 		e.Kind = rules.KindProc
 		f["image"], f["cmdline"], f["parent"] = image, cmd, parent
+		// who started the program that started this one, and so on upwards
+		pid, _ := strconv.Atoi(f["pid"])
+		ppid := winPid(f["parentpid"])
+		if pid > 0 {
+			f["ancestors"] = rules.JoinAncestors(procTree.Ancestors(ppid, parent, e.Time, 6))
+			procTree.Add(pid, ppid, image, parent, e.Time)
+		}
 		e.Text = cmd
 		if image != "" && !strings.Contains(strings.ToLower(cmd), strings.ToLower(image)) {
 			e.Text = strings.TrimSpace(cmd + "\n" + image)
@@ -257,11 +264,13 @@ func parse(c Channel, text string) *rules.Event {
 	case c.Short == "sysmon" && id == 1:
 		f["origname"] = f["originalfilename"]
 		f["pid"] = f["processid"]
+		f["parentpid"] = f["parentprocessid"]
 		asProc(f["image"], f["commandline"], f["parentimage"])
 	case c.Short == "security" && id == 4688:
 		if n, err := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(f["newprocessid"]), "0x"), 16, 32); err == nil {
 			f["pid"] = fmt.Sprint(n)
 		}
+		f["parentpid"] = f["processid"] // in this record "ProcessId" is the creator
 		asProc(f["newprocessname"], f["commandline"], f["parentprocessname"])
 	case c.Short == "powershell-classic" && id == 400:
 		m := reHostApp.FindStringSubmatch(e.Text)
@@ -278,4 +287,21 @@ func parse(c Channel, text string) *rules.Event {
 		e.Text = f["scriptblocktext"]
 	}
 	return e
+}
+
+// procTree links program starts into chains (parent, grandparent...).
+var procTree rules.ProcTree
+
+// winPid reads a process number written as decimal (Sysmon) or as 0x... (Security log).
+func winPid(s string) int {
+	s = strings.ToLower(strings.TrimSpace(s))
+	base := 10
+	if strings.HasPrefix(s, "0x") {
+		s, base = s[2:], 16
+	}
+	n, err := strconv.ParseUint(s, base, 32)
+	if err != nil {
+		return 0
+	}
+	return int(n)
 }

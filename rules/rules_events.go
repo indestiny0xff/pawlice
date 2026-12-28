@@ -245,7 +245,22 @@ var EventRules = []Rule{
 		"A Windows scripting tool looked up a site that is often used to host malware or receive stolen data (paste sites, chat webhooks, free dynamic domains).",
 		advDev).
 		field("image", `\\(powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin)\.exe$`).
-		field("queryname", `pastebin\.com|paste\.ee|rentry\.co|raw\.githubusercontent\.com|gist\.githubusercontent\.com|discord(app)?\.com|api\.telegram\.org|transfer\.sh|ngrok|trycloudflare\.com|duckdns\.org|no-ip\.|ddns\.net|hopto\.org|portmap\.io|serveo\.net|webhook\.site|pages\.dev|workers\.dev|\.(top|xyz|icu|tk|shop|cfd|sbs)$`).
+		field("queryname", `pastebin\.com|paste\.ee|rentry\.co|raw\.githubusercontent\.com|gist\.githubusercontent\.com|discord(app)?\.com|api\.telegram\.org|transfer\.sh|ngrok|trycloudflare\.com|duckdns\.org|no-ip\.|ddns\.net|hopto\.org|portmap\.io|serveo\.net|webhook\.site|pages\.dev|workers\.dev|\.(top|xyz|icu|tk|shop|cfd|sbs)$|`+dropStrong).
+		show("{image} looked up {queryname}").fix("kill-proc"),
+
+	ev("SYS-DNS-DROP", 68, "T1102", "sysmon", []int{22},
+		"An unusual program contacted an online service attackers hide behind",
+		"A program running from a temporary or downloads folder contacted a well-known online service (a chat app, a notes or file-sharing site, a crypto network...) without being that service's own app. Password stealers and remote-control malware send what they took, and receive their orders, through services like these, because the traffic looks ordinary.",
+		advPw).
+		field("image", `\\(temp|tmp|downloads)\\|\\users\\public\\|\\programdata\\[^\\]+\.exe$|\\appdata\\(roaming|local|locallow)\\`).
+		fieldUnless("image", dropOKImage).
+		field("queryname", dropStrong+`|`+dropWeak).
+		dyn(func(e *Event) int {
+			if reDropStrong.MatchString(e.F("queryname")) {
+				return 68
+			}
+			return 52
+		}).
 		show("{image} looked up {queryname}").fix("kill-proc"),
 
 	ev("SYS-DNS-MINER", 78, "T1496", "sysmon", []int{22},
@@ -274,7 +289,25 @@ var EventRules = []Rule{
 		Explain: "This kind of file can run commands on your PC as soon as you open it. Normal documents, photos and videos don't use these formats.",
 		Advice:  "Only open it if you were expecting it and you trust where it came from. When in doubt, right-click > Scan with Microsoft Defender.",
 		Text:    re(`\.(hta|js|jse|vbs|vbe|wsf|wsh|scr|pif|lnk|ps1|bat|cmd|chm|xll|cpl|jar|iso|img|vhdx?|appinstaller|msix|one)$`)},
+
+	downloadSourceRule("PC"),
 }
 
 // All is every rule, text rules first.
 var All = append(append([]Rule{}, TextRules...), EventRules...)
+
+// Online services that malware uses to receive orders or send out what it
+// stole ("living off trusted sites"); the list follows the lolC2 project
+// (https://lolc2.github.io). Only the site name is visible to us, so services
+// that honest programs contact all day (GitHub, Microsoft Graph, Azure
+// storage, Google's general API host, AI services) are left out on purpose.
+const (
+	// seldom contacted by anything but the service's own app
+	dropStrong = `(^|\.)(api\.telegram\.org|t\.me|telegra\.ph|discord(app)?\.com|webhook\.site|pastebin\.com|cfargotunnel\.com|trycloudflare\.com|infura\.io|alchemy\.com|publicnode\.com|rpc\.ankr\.com|binance\.org|polygon-rpc\.com|rpc-mainnet\.matic\.network|cloudflare-eth\.com|etherscan\.io|bscscan\.com|api\.blockcypher\.com|quiknode\.pro|llamarpc\.com|1rpc\.io|drpc\.org|blastapi\.io|chainstack\.com|p2pify\.com|tenderly\.co|getblock\.io|moralis\.io|moralis-nodes\.com|nodereal\.io|mainnet-beta\.solana\.com|helius-rpc\.com|trongrid\.io|tronscanapi\.com|toncenter\.com|tonapi\.io|blockchain\.info|mempool\.space|blockstream\.info|blockchair\.com|pythonanywhere\.com|translate\.goog)$`
+	// used by honest small tools too: a lower score
+	dropWeak = `(^|\.)(api\.notion\.com|slack\.com|api\.trello\.com|app\.asana\.com|dropboxapi\.com|api\.(x|twitter)\.com|upload\.twitter\.com|oauth\.reddit\.com|lichess\.org|api\.zoom\.us|zulipchat\.com|matrix\.org|strava\.com|api\.spotify\.com|api(-v2)?\.soundcloud\.com|virustotal\.com|(sheets|slides|gmail)\.googleapis\.com|firebaseio\.com|msappproxy\.net|workers\.dev|pages\.dev|api\.onedrive\.com|webexapis\.com|whatsapp\.net|atlassian\.net|graph\.instagram\.com|api\.instagram\.com|ipify\.org|ip-api\.com|ifconfig\.me)$|(^|\.)xray\.[a-z0-9-]+\.amazonaws\.com$`
+	// the services' own apps, browsers, and where per-user apps and developer tools live
+	dropOKImage = `\\appdata\\local\\(programs|microsoft\\windowsapps)\\|\\(discord\w*|telegram[ \w]*|betterdiscord|vencord|webcord|ferdium|franz|rambox|google|microsoft|bravesoftware|mozilla firefox|vivaldi|opera[ \w]*|slack|zoom|spotify|dropbox|notion|whatsapp|signal|element-desktop|exodus|atomic|ledger live|trezor suite|metamask|obsidian|zen browser|arc|steam|jetbrains|github desktop|githubdesktop|\.vscode|\.cursor|pip|npm|pnpm|yarn|node_modules|scoop|nvm)\\|\\(chrome|msedge|firefox|brave|opera|vivaldi|code|cursor|python\w*|node|bun|deno|update|squirrel)\.exe$`
+)
+
+var reDropStrong = re(dropStrong)

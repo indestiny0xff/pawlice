@@ -49,6 +49,32 @@ than Windows does. With it Pawlice also sees: which program reads the memory of 
 and install it with the configuration in `setup/sysmon.xml`. If Sysmon is already installed with your own
 configuration, Pawlice reads what that configuration records.
 
+Two rules use the name look-ups (event 22):
+
+- `SYS-DNS-LOL`: a Windows scripting tool (PowerShell and the like) looks up a site attackers like.
+- `SYS-DNS-DROP`: a program running from Temp, Downloads, Public or AppData looks up an online service that
+  malware hides behind (Telegram, Discord, paste sites, quick tunnels, crypto-network gateways, and with a
+  lower score Notion, Slack, Trello, Dropbox, Google Sheets and others), without being that service's own app,
+  a browser or a common developer tool. The list follows the [lolC2 project](https://lolc2.github.io); services
+  that honest programs contact all day (GitHub, Microsoft Graph, Azure storage, AI services) are left out.
+
+### Programs, scripts and browsers
+
+- **Scripting languages** (`LANG-RECON`, `LANG-KILL`, `LANG-TOOLS`, `LANG-TEMPFILE`): Python, Node.js, Ruby,
+  Perl, PHP, Java and similar doing what ordinary scripts rarely do: several look-around commands in a row,
+  force-closing a browser or wallet, starting Windows tools that change how the PC starts or hide files, or
+  running a disguised file from the temporary folder. The first two also apply to a program started from
+  Downloads, Temp or Public, because stealers written in Python are usually packed into one `.exe`.
+- **A browser under remote control** (`BROWSER-DEBUG`, `BROWSER-HIDDEN`): Chrome, Edge, Brave, Firefox...
+  started with a remote-debugging option or an add-on loaded from a folder, more serious when the window is
+  hidden or when a script tool or a program from a temporary folder started it. Developer and testing tools
+  (Puppeteer, Playwright, Selenium, VS Code debugging) are recognised and left alone.
+- **The lock on saved logins** (`BROWSER-LOCK-OFF`): the policy that switches off the browser's protection of
+  saved passwords and cookies.
+- **Online services in a command** (`EXFIL-SITE`, `EXFIL-API`): a command that uses a chat webhook, a paste
+  site, a quick tunnel, a crypto-network gateway, or the programming address of a service such as Slack,
+  Notion or Google Sheets.
+
 ### Registry, folders and tasks (state watches)
 
 Every few seconds the service compares a list of places with what it remembered: the Run and RunOnce keys,
@@ -62,7 +88,14 @@ learned silently.
 ### In your session (the agent)
 
 - The clipboard: a command placed there by a web page (the "fake CAPTCHA" trick) is caught before you paste it.
-- The Downloads folder: programs disguised as documents, risky file types.
+  The "fake CAPTCHA" name is kept for commands that show bait to the person: a phrase such as "I am not a
+  robot" or "Verification ID 4821" after a comment mark, in an `echo`, after a long run of spaces, or at the very
+  end. A command that merely contains a word like "verify" is reported under a plainer name (`LURE-WORD`).
+- Copied, then run: when a command that just ran is the text you copied from a browser a moment earlier, the
+  alert says so and is shown more seriously (see [how-it-works.md](how-it-works.md)).
+- The Downloads folder: programs disguised as documents, risky file types, and programs or archives that came
+  from a site attackers like (free hosting such as `pages.dev`, a bare number, a throwaway ending). The site is
+  read from the note the browser leaves next to the file (`Zone.Identifier`); a private window leaves none.
 
 ## What setup changes in Windows
 
@@ -85,6 +118,10 @@ quarantine; switch off a scheduled task or a service; lock an account; empty the
 - Without Sysmon, reading of browser password files or of the Windows password keeper's memory by a *program*
   is not seen; only commands that do it are.
 - A command typed twice in a row in the Run box is reported once (Windows only reorders its history).
+- A script (Python, Node.js...) that starts no other program and only reads files or talks to the internet
+  leaves nothing for the script rules to see.
+- Programs written in compiled languages (Go, Rust, C#...) cannot be recognised as "a script"; they are only
+  covered by those rules when they run from Downloads, Temp or Public.
 
 ## Commands
 
@@ -120,6 +157,9 @@ Generated with `pawlice docs list windows md`. Details of one: `pawlice docs <ID
 | `BOOT-EXEC` | watch | 80 | T1547 | A program was set to run before Windows even starts |
 | `BOOT-TAMPER` | rule | 80 | T1562.009 | Windows' start-up safety settings were changed |
 | `BROWSER-CREDS` | rule | 82 | T1555.003 | Something is reading the passwords saved in your browser |
+| `BROWSER-DEBUG` | rule | 62 | T1185 | Your browser was started with a remote control switched on |
+| `BROWSER-HIDDEN` | rule | 78 | T1185 | Your browser was started invisibly, under remote control |
+| `BROWSER-LOCK-OFF` | watch | 85 | T1562.001 | The lock on your browser's saved logins was switched off |
 | `CF-LURE` | rule | 95 | T1204.004 | This is the fake "I'm not a robot" trick! |
 | `CF-RUN` | rule | 72 | T1204.004 | A risky command was run from the Run box |
 | `CLIP-CMD` | rule | 64 | T1204.004 | Careful with what you just copied |
@@ -136,7 +176,9 @@ Generated with `pawlice docs list windows md`. Details of one: `pawlice docs <ID
 | `DEF-TAMPER` | rule | 65 | T1562.001 | Something tried to change your antivirus settings and was blocked |
 | `DL-DOUBLE` | rule | 78 | T1036.007 | You downloaded a program disguised as a document |
 | `DL-RISKY` | rule | 40 | T1204.002 | You downloaded a type of file attackers love |
+| `DL-SOURCE` | rule | 65 | T1204.002 | You downloaded a file from a site attackers like |
 | `DOUBLE-EXT` | rule | 80 | T1036.007 | A program disguised as a document was started |
+| `EXFIL-API` | rule | 52 | T1102 | A command talks to an online service the way remote-control malware does |
 | `EXFIL-SITE` | rule | 70 | T1567 | A command talks to a site often used to sneak data out |
 | `EXFIL-TOOL` | rule | 65 | T1567.002 | A tool is copying lots of files to the cloud |
 | `EXT-FORCE` | watch | 65 | T1176 | A browser extension was force-installed |
@@ -148,6 +190,10 @@ Generated with `pawlice docs list windows md`. Details of one: `pawlice docs <ID
 | `IFEO` | watch | 80 | T1546.012 | A program was rigged to launch something else |
 | `ISO-MOUNT` | rule | 45 | T1553.005 | A disk image file was opened |
 | `KEYLOG` | rule | 82 | T1056.001 | Something may be recording your keyboard |
+| `LANG-KILL` | rule | 60 | T1489 | A script force-closed your browser or a chat or wallet app |
+| `LANG-RECON` | rule | 68 | T1082 | A script is taking stock of your PC |
+| `LANG-TEMPFILE` | rule | 60 | T1059 | A script was run from a disguised file in the temporary folder |
+| `LANG-TOOLS` | rule | 58 | T1059 | A script started a Windows tool that scripts rarely need |
 | `LOCKOUT` | watch | 80 | T1112 | A Windows repair tool was disabled |
 | `LOG-104` | rule | 78 | T1070.001 | A Windows activity log was erased |
 | `LOG-1102` | rule | 85 | T1070.001 | The Windows security log was just erased |
@@ -165,6 +211,7 @@ Generated with `pawlice docs list windows md`. Details of one: `pawlice docs <ID
 | `LOL-WMIC` | rule | 62 | T1047 | A program was launched in a roundabout way (WMI) |
 | `LSA-PKG` | watch | 85 | T1547.005 | A component was added to Windows' password handling |
 | `LSA-PROT` | watch | 75 | T1562.001 | The lock on Windows' password keeper was removed |
+| `LURE-WORD` | rule | 55 | T1204.004 | A command that fetches or hides things talks about a check or a verification |
 | `MASQ-SYS` | rule | 85 | T1036.005 | An impostor is using the name of a Windows system program |
 | `MIC-CAM` | rule | 60 | T1123 | A script is trying to use your microphone or camera |
 | `MINER` | rule | 85 | T1496 | Your PC may be mining cryptocurrency for someone else |
@@ -209,6 +256,7 @@ Generated with `pawlice docs list windows md`. Details of one: `pawlice docs <ID
 | `STICKY-SWAP` | rule | 92 | T1546.008 | A backdoor was planted on the login screen |
 | `SVC-NEW` | rule | 45 | T1543.003 | A new background service was installed |
 | `SVC-OFF` | watch | 85 | T1562.001 | A Windows protection service was disabled |
+| `SYS-DNS-DROP` | rule | 68 | T1102 | An unusual program contacted an online service attackers hide behind |
 | `SYS-DNS-LOL` | rule | 60 | T1071 | A command-line tool contacted a site attackers like |
 | `SYS-DNS-MINER` | rule | 78 | T1496 | Your PC contacted a crypto-mining service |
 | `SYS-DOUBLEEXT` | rule | 65 | T1036.007 | A program disguised as a document appeared |

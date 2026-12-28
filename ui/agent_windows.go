@@ -32,6 +32,7 @@ type agent struct {
 	paused  time.Time
 	demo    bool
 	mine    map[string]bool // alerts raised by the cat itself (clipboard, Downloads)
+	pasted  rules.Pasted    // what was copied lately, to recognise "copied, then run"
 	nid     notifyIconData
 }
 
@@ -123,6 +124,9 @@ func (a *agent) local(al *rules.Alert) {
 }
 
 func (a *agent) push(al *rules.Alert) {
+	if !a.mine[al.ID] {
+		a.pasted.Mark(al, time.Now(), true) // copied from a web page a moment ago, now running?
+	}
 	if al.Level < rules.LevelCurious {
 		return
 	}
@@ -345,6 +349,9 @@ func (a *agent) checkClipboard() {
 	if len(text) < 12 || len(text) > 4000 {
 		return
 	}
+	if owner != "" {
+		a.pasted.Note(text, owner, time.Now())
+	}
 	src := "Clipboard"
 	if owner != "" {
 		src = "Clipboard (copied from " + owner + ")"
@@ -376,11 +383,14 @@ func (a *agent) watchDownloads() {
 				if first {
 					continue
 				}
-				al := a.engine.Evaluate(&rules.Event{Kind: rules.KindDownload, Source: "Downloads folder", Text: n,
-					Fields: map[string]string{"path": filepath.Join(dir, n)}, Time: time.Now()})
-				if al != nil {
-					Post(func() { a.local(al) })
-				}
+				go func(n string) {
+					link, page := fileOrigin(filepath.Join(dir, n))
+					ev := rules.DownloadEvent(n, filepath.Join(dir, n), link, page)
+					ev.Time = time.Now()
+					if al := a.engine.Evaluate(ev); al != nil {
+						Post(func() { a.local(al) })
+					}
+				}(n)
 			}
 			first = false
 		}

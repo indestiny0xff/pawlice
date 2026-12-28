@@ -189,3 +189,110 @@ func TestAllowFile(t *testing.T) {
 		t.Errorf("an empty exception silenced a rule")
 	}
 }
+
+func TestParseSpan(t *testing.T) {
+	now := time.Date(2026, 1, 31, 12, 0, 0, 0, time.UTC)
+	good := map[string]time.Time{
+		"+5y": now.AddDate(5, 0, 0), "+5M": now.AddDate(0, 5, 0), "+2w": now.AddDate(0, 0, 14), "+5d": now.AddDate(0, 0, 5),
+		"+12h": now.Add(12 * time.Hour), "+5m": now.Add(5 * time.Minute), "+5s": now.Add(5 * time.Second), "37d": now.AddDate(0, 0, 37),
+		"+forever": {},
+	}
+	for in, want := range good {
+		got, err := ParseSpan(in, now)
+		if err != nil || !got.Equal(want) {
+			t.Errorf("ParseSpan(%q) = %v, %v; want %v", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", "+", "+y", "+5", "+0d", "+5x", "+-5d", "+1.5h", "+5 d"} {
+		if _, err := ParseSpan(in, now); err == nil {
+			t.Errorf("ParseSpan(%q) should be refused", in)
+		}
+	}
+}
+
+func TestAllowExpires(t *testing.T) {
+	e := NewEngineFor("linux")
+	id := identity{program: "/opt/tool/update", parent: "bash", text: "update --now"}
+	ex := Allow{Rule: "X", By: ByProgram, Program: "/opt/tool/update"}
+	check := func(until time.Time, want bool) {
+		t.Helper()
+		ex.Until = until
+		e.SetAllow([]Allow{ex})
+		e.mu.Lock()
+		got := e.allowedLocked("X", id)
+		e.mu.Unlock()
+		if got != want {
+			t.Errorf("until %v: allowed = %v, want %v", until, got, want)
+		}
+	}
+	check(time.Time{}, true)                   // no end
+	check(time.Now().Add(time.Hour), true)     // still running
+	check(time.Now().Add(-time.Second), false) // ran out
+
+	path := filepath.Join(t.TempDir(), "allow.json")
+	first, _ := AddAllow(path, Allow{Rule: "X", By: ByProgram, Program: "p", Until: time.Now().Add(time.Minute)})
+	later := time.Now().AddDate(1, 0, 0)
+	again, err := AddAllow(path, Allow{Rule: "X", By: ByProgram, Program: "p", Until: later})
+	list, _ := LoadAllow(path)
+	if err != nil || len(list) != 1 || again.N != first.N || !list[0].Until.Equal(later) {
+		t.Errorf("adding again should keep one copy with the new end: %v %+v", err, list)
+	}
+}
+
+func TestDownloadSource(t *testing.T) {
+	cases := []struct {
+		what, os, name, link, page string
+		rule                       string
+		level                      int
+	}{
+		{"fake brand page on free hosting", "windows", "WhatsAppSetup.exe", "https://whatsapptobi4.pages.dev/WhatsAppSetup.exe", "https://whatsapptobi4.pages.dev/", "DL-SOURCE", 3},
+		{"program from free hosting", "windows", "tool.exe", "https://my-tool.pages.dev/tool.exe", "", "DL-SOURCE", 2},
+		{"archive from free hosting", "windows", "tool.zip", "https://my-tool.pages.dev/tool.zip", "", "DL-SOURCE", 2},
+		{"program from a bare number", "windows", "update.msi", "http://203.0.113.7:8080/update.msi", "", "DL-SOURCE", 3},
+		{"program from a cheap ending", "windows", "setup.exe", "https://free-games.top/setup.exe", "", "DL-SOURCE", 2},
+		{"program from a chat", "windows", "mod.exe", "https://cdn.discordapp.com/attachments/1/2/mod.exe", "", "DL-SOURCE", 2},
+		{"archive from a chat", "windows", "mod.zip", "https://cdn.discordapp.com/attachments/1/2/mod.zip", "", "DL-SOURCE", 1},
+		{"fake brand page, file elsewhere", "windows", "ChromeSetup.exe", "https://objects.example.com/a/ChromeSetup.exe", "https://chrome-update.web.app/", "DL-SOURCE", 3},
+		{"linux installer from a tunnel", "linux", "install.sh", "https://abc-def.trycloudflare.com/install.sh", "", "DL-SOURCE", 2},
+		{"mac image from free hosting", "darwin", "Player.dmg", "https://player-app.netlify.app/Player.dmg", "", "DL-SOURCE", 2},
+
+		{"picture from free hosting", "windows", "cat.png", "https://my-site.pages.dev/cat.png", "", "", 0},
+		{"pdf from a bare number", "windows", "manual.pdf", "http://203.0.113.7/manual.pdf", "", "", 0},
+		{"program from its maker", "windows", "vlc-3.0.20-win64.exe", "https://get.videolan.org/vlc/3.0.20/win64/vlc-3.0.20-win64.exe", "https://www.videolan.org/", "", 0},
+		{"honest project page on free hosting", "windows", "tool-1.2.exe", "https://github.com/someone/tool/releases/download/v1.2/tool-1.2.exe", "https://someone.github.io/tool/", "", 0},
+		{"program from your own network", "windows", "backup.exe", "http://192.168.1.20/share/backup.exe", "", "", 0},
+		{"no address known", "windows", "setup.exe", "", "", "", 0},
+		{"private window", "windows", "setup.exe", "about:internet", "", "", 0},
+		{"real whatsapp", "windows", "WhatsAppSetup.exe", "https://scontent.whatsapp.net/v/WhatsAppSetup.exe", "https://www.whatsapp.com/download", "", 0},
+	}
+	for _, c := range cases {
+		e := NewEngineFor(c.os)
+		al := e.Evaluate(DownloadEvent(c.name, "/dl/"+c.name, c.link, c.page))
+		switch {
+		case c.rule == "" && al != nil:
+			t.Errorf("%s: should stay quiet, got %s (score %d)", c.what, al.RuleID, al.Score)
+		case c.rule != "" && al == nil:
+			t.Errorf("%s: no alert, want %s", c.what, c.rule)
+		case c.rule != "" && (al.RuleID != c.rule || al.Level != c.level):
+			t.Errorf("%s: got %s level %d (score %d), want %s level %d", c.what, al.RuleID, al.Level, al.Score, c.rule, c.level)
+		}
+	}
+
+	// "Always allow" is offered for the site, and only silences that site.
+	e := NewEngineFor("windows")
+	clock(e)
+	al := e.Evaluate(DownloadEvent("tool.exe", `C:\dl\tool.exe`, "https://my-tool.pages.dev/tool.exe", ""))
+	if al == nil || al.Allow == nil || al.Allow.By != BySite || al.Allow.Text != "site:my-tool.pages.dev" {
+		t.Fatalf("want an exception for the site, got %+v", al)
+	}
+	if al.Fix == nil {
+		t.Errorf("want the offer to lock the file away")
+	}
+	e.SetAllow([]Allow{*al.Allow})
+	if a := e.Evaluate(DownloadEvent("other.exe", `C:\dl\other.exe`, "https://my-tool.pages.dev/other.exe", "")); a != nil {
+		t.Errorf("allowed site still warns: %s", a.RuleID)
+	}
+	if a := e.Evaluate(DownloadEvent("tool.exe", `C:\dl\tool.exe`, "https://evil-tool.pages.dev/tool.exe", "")); a == nil {
+		t.Errorf("another site on the same hosting must still warn")
+	}
+}

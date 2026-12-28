@@ -49,6 +49,16 @@ For each one the service reads the command line, the program path, the parent an
   used as a signal to look at the list at once.
 - A program that starts and ends within a few milliseconds can be missed by the fallback. The file-access
   watch below does not have that weakness.
+- **The chain of ancestors is kept** (parent, grandparent...), so rules can tell that something was started
+  by a scripting language even through a shell.
+
+Among the command rules: a scripting language (Python, Node.js, Ruby, Perl...) running a hidden or disguised
+file from `/tmp` (`NIX-LANG-TEMPFILE`) or starting a tool that captures the screen, reads the clipboard or
+opens saved passwords (`NIX-LANG-TOOLS`); a browser started under remote control (`BROWSER-DEBUG`,
+`BROWSER-HIDDEN`); a command using a chat webhook, a quick tunnel, a crypto-network gateway or the programming
+address of an online service (`NIX-EXFIL-SITE`, `NIX-EXFIL-API`). The fake "I'm not a robot" name
+(`NIX-CF-LURE`) is kept for commands that show bait to the person; a command that only mentions a word like
+"captcha" is reported as `NIX-LURE-WORD`.
 
 ### Who opens files that hold secrets
 
@@ -86,7 +96,9 @@ notebook, while a line that downloads and runs something makes the cat angry.
 ### In your session (the agent)
 
 - The clipboard (needs `xclip` or `xsel` on X11, `wl-clipboard` on Wayland).
-- The Downloads folder.
+- The Downloads folder: the file's name and, when the browser noted it, the site it came from (`DL-SOURCE`).
+  Chrome, Chromium, Brave and Edge note it (`user.xdg.origin.url`); Firefox does not, so for Firefox downloads
+  only the name is judged.
 
 ## The cat window
 
@@ -119,8 +131,11 @@ Generated with `pawlice docs list linux md`. Details of one: `pawlice docs <ID>`
 | `ACC-KEYRING` | rule | 78 | T1555 | A program just opened your password keyring |
 | `ACC-SSHKEY` | rule | 45 | T1552.004 | An unusual program read your private SSH keys |
 | `ACC-WALLET` | rule | 88 | T1005 | A program just opened your crypto wallet |
+| `BROWSER-DEBUG` | rule | 62 | T1185 | Your browser was started with a remote control switched on |
+| `BROWSER-HIDDEN` | rule | 78 | T1185 | Your browser was started invisibly, under remote control |
 | `DL-NIX-DOUBLE` | rule | 80 | T1036.007 | You downloaded a program disguised as a document |
 | `DL-NIX-RISKY` | rule | 42 | T1204.002 | You downloaded a type of file attackers love |
+| `DL-SOURCE` | rule | 65 | T1204.002 | You downloaded a file from a site attackers like |
 | `LNX-AUTOSTART` | watch | 32 | T1547.013 | A program was set to open at every login |
 | `LNX-AUTOSTART-CMD` | rule | 68 | T1547.013 | A command is making a program start at every login |
 | `LNX-CLIP-GRAB` | rule | 60 | T1115 | A script is watching what you copy |
@@ -145,12 +160,16 @@ Generated with `pawlice docs list linux md`. Details of one: `pawlice docs <ID>`
 | `NIX-CRON-NET` | rule | 80 | T1053.003 | A command is planting a task that downloads and runs things by itself |
 | `NIX-DISABLE-SEC` | rule | 82 | T1562.001 | A protection of this computer is being switched off |
 | `NIX-DL-CHAIN` | rule | 78 | T1105 | A program was downloaded, made runnable and started in one go |
+| `NIX-EXFIL-API` | rule | 52 | T1102 | A command talks to an online service the way remote-control malware does |
 | `NIX-EXFIL-SITE` | rule | 70 | T1567 | A command talks to a site often used to sneak data out |
 | `NIX-EXFIL-UPLOAD` | rule | 74 | T1048 | A command is uploading your private files to the internet |
 | `NIX-HISTORY` | rule | 55 | T1070.003 | The list of typed commands was erased |
 | `NIX-HOSTS` | watch | 50 | T1565.001 | The address book of this computer was changed |
 | `NIX-KEYLOG` | rule | 80 | T1056.001 | Something may be recording what you type |
+| `NIX-LANG-TEMPFILE` | rule | 60 | T1059 | A script was run from a disguised file in the temporary folder |
+| `NIX-LANG-TOOLS` | rule | 60 | T1059 | A script used a tool that looks at your screen, clipboard or saved passwords |
 | `NIX-LOG-CLEAR` | rule | 85 | T1070.002 | Someone is erasing this computer's activity journals |
+| `NIX-LURE-WORD` | rule | 55 | T1204.004 | A command that fetches things talks about a check or a verification |
 | `NIX-MASQ` | rule | 82 | T1036.005 | A program is pretending to be part of the system |
 | `NIX-MINER` | rule | 85 | T1496 | A crypto-mining program is running |
 | `NIX-PIPE-IP` | rule | 82 | T1059.004 | A command downloaded a program from a bare number address and ran it |
