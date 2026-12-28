@@ -25,6 +25,7 @@ watched: the same program doing something *else* suspicious is still reported.
 |---|---|---|
 | An ordinary program that was started | that program **and the program that started it**, for this rule | `update` when it is started by `bash` |
 | A command run through a general tool (a shell, PowerShell, a script runner, a downloader...) | the **exact command**, nothing wider | this exact command line, character for character (extra spaces ignored) |
+| A tool started by a script (the `LANG-...` rules about Python, Node.js and the like) | the **exact command together with the script program** it was started through | `taskkill /F /IM chrome.exe` when it is started through `python.exe`; another command from that script, or the same command from another program, still warns |
 | Something typed in the Run box, or copied to the clipboard | the exact text | |
 | A program opening saved passwords, keys or a wallet (Linux) | that program, for that kind of secret | your backup tool reading browser passwords |
 | Something set to start by itself, a setting, a line in a config file | that **exact entry** (place, name and content) | this start-up entry with this command; if the command changes, he warns again |
@@ -53,8 +54,29 @@ pawlice allow add <RULE> --program <path or name> [--parent <name>]
 pawlice allow add <RULE> --command "<exact command>"
 pawlice allow add <RULE> --file <name>
 pawlice allow add DL-SOURCE --site <site name>
+pawlice allow edit <number> ...          change one in place, see below
 pawlice allow remove <number>            take one back          (pawlice allow remove all: every one)
 ```
+
+### Changing an exception
+
+`pawlice allow edit <number>` changes an exception without removing it: it keeps its number and the date it
+was added. Only what you name changes.
+
+```
+pawlice allow edit 3 +30d                           only how long it lasts
+pawlice allow edit 3 --parent explorer              only when started by this program
+pawlice allow edit 3 --parent ""                    whatever program starts it
+pawlice allow edit 3 --program C:\Tools\mytool.exe   another program (a bare name matches any folder)
+pawlice allow edit 3 --command "<exact command>"    another exact command
+pawlice allow edit 3 --file <name>                  another file name
+pawlice allow edit 3 --site <name>                  another site (DL-SOURCE)
+pawlice allow edit 3 --rule <RULE>                  the same thing, for another rule
+```
+
+Several can be combined in one command. It prints the exception before and after, and the change is written
+in the notebook. An edit that would leave the exception empty, or make it an exact copy of another one, is
+refused. An exception that switches a whole rule off can only have its duration changed.
 
 `pawlice whitelist ...` is the same command.
 

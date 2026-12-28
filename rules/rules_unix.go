@@ -138,6 +138,11 @@ var UnixShared = []Rule{
 		"The command uses the programming door of a well-known online service (notes, chat, file sharing, a spreadsheet...). Malware uses those doors to receive its orders and send out what it took, because the traffic looks ordinary. People who write scripts and bots use them too.",
 		"Fine if this is your own script or bot. If you don't know where this command came from, say Yes so I stop it.", dropAPIs).only(KindProc),
 
+	ux("NIX-DL-FAKE-BROWSER", 40, "T1036",
+		"A download tool pretended to be a web browser",
+		"A command fetched something from the internet while telling the site \"I am Chrome\" (or another browser). Some malicious sites only hand over their real file to what looks like a browser, so attackers add this disguise. Honest scripts do it too, to get past sites that refuse download tools.",
+		"Fine if this is your own script. If you don't know where this command came from, say Yes so I stop it.", fakeAgent).and(fetchTool).only(KindProc).dyn(fakeAgentScore),
+
 	ux("NIX-EXFIL-UPLOAD", 74, "T1048",
 		"A command is uploading your private files to the internet",
 		"A command is sending an archive or a file that holds secrets (keys, passwords, wallet) to a web address.",

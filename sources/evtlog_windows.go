@@ -252,7 +252,8 @@ func parse(c Channel, text string) *rules.Event {
 		pid, _ := strconv.Atoi(f["pid"])
 		ppid := winPid(f["parentpid"])
 		if pid > 0 {
-			f["ancestors"] = rules.JoinAncestors(procTree.Ancestors(ppid, parent, e.Time, 6))
+			chain, pids := procTree.Chain(ppid, parent, e.Time, 6)
+			f["ancestors"], f["ancestorpids"] = rules.JoinAncestors(chain), rules.JoinPids(pids)
 			procTree.Add(pid, ppid, image, parent, e.Time)
 		}
 		e.Text = cmd

@@ -237,6 +237,11 @@ var TextRules = []Rule{
 		"The command uses the programming door of a well-known online service (notes, chat, file sharing, a spreadsheet...). Malware uses those doors to receive its orders and send out what it took, because the traffic looks ordinary. People who write scripts and bots use them too.",
 		advDev, dropAPIs).only(KindProc, KindScript, KindRunMRU),
 
+	tx("DL-FAKE-BROWSER", 40, "T1036",
+		"A download tool pretended to be a web browser",
+		"A command fetched something from the internet while telling the site \"I am Chrome\" (or another browser). Some malicious sites only hand over their real file to what looks like a browser, so attackers add this disguise. Honest scripts do it too, to get past sites that refuse download tools.",
+		advDev, fakeAgent).and(fetchTool).only(KindProc, KindScript, KindRunMRU).dyn(fakeAgentScore),
+
 	tx("WMI-PERSIST", 78, "T1546.003",
 		"A hidden trigger was planted in Windows (WMI)",
 		"A command created a hidden Windows trigger that can re-launch a program later. It is a sneaky way for malware to come back after a restart.",
@@ -524,6 +529,22 @@ var (
 	reOddStarterWin = re(`\\(wscript|cscript|mshta|rundll32|regsvr32)\.exe|\\(temp|tmp|downloads)\\|\\users\\public\\|\\programdata\\[^\\"]+\.exe|\\appdata\\roaming\\[^\\"]+\.exe`)
 	reOddStarterNix = re(`^["']?(/tmp/|/var/tmp/|/dev/shm/|/private/tmp/|/users/shared/|/(home|users)/[^/]+/(downloads/|\.[^/]+/))|\b(curl|wget)\b`)
 )
+
+// A download tool told to introduce itself as a browser.
+const (
+	fakeAgent = `(\s-A\s*|--user-agent[=\s]\s*|\s-U\s+|(\s-H|--header)[=\s]\s*["']?user-agent:\s*|-useragent\s+|user-agent["']\s*,\s*)["']?mozilla/\d|psuseragent\]::(chrome|firefox|internetexplorer|safari|opera)`
+	fetchTool = `\b(curl|wget|aria2c|invoke-webrequest|iwr|invoke-restmethod|irm|webclient|httpclient|start-bitstransfer|bitsadmin)\b`
+)
+
+// What was fetched is also run at once: the disguise matters more.
+var reFetchedRun = re(`\|\s*(sudo\s+)?(ba|z|da|k)?sh\b|\|\s*(iex|invoke-expression|python\d?|perl|node|osascript)\b|\biex\b|invoke-expression|\bstart-process\b|(&&|;)\s*(chmod\s|\./|start\s|bash\s|sh\s)`)
+
+func fakeAgentScore(e *Event) int {
+	if e != nil && reFetchedRun.MatchString(e.Text) {
+		return 58
+	}
+	return 40
+}
 
 func byStarter(normal, odd int, starter *regexp.Regexp) func(*Event) int {
 	return func(e *Event) int {

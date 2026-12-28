@@ -44,7 +44,7 @@ watches below do not depend on timing.
 The chain of ancestors (parent, grandparent...) is kept, so rules can tell that something was started by a
 scripting language even through a shell. The rules about scripting languages (`NIX-LANG-TEMPFILE`,
 `NIX-LANG-TOOLS`), browsers under remote control (`BROWSER-DEBUG`, `BROWSER-HIDDEN`) and online services in a
-command (`NIX-EXFIL-SITE`, `NIX-EXFIL-API`) are the same as on Linux. Like everything on this page, they have
+command (`NIX-EXFIL-SITE`, `NIX-EXFIL-API`, `NIX-DL-FAKE-BROWSER`) are the same as on Linux. Like everything on this page, they have
 not been run on a real Mac yet.
 
 ### Things set to start by themselves and settings (state watches)
@@ -135,6 +135,7 @@ Generated with `pawlice docs list mac md`. Details of one: `pawlice docs <ID>`.
 | `NIX-CRON-NET` | rule | 80 | T1053.003 | A command is planting a task that downloads and runs things by itself |
 | `NIX-DISABLE-SEC` | rule | 82 | T1562.001 | A protection of this computer is being switched off |
 | `NIX-DL-CHAIN` | rule | 78 | T1105 | A program was downloaded, made runnable and started in one go |
+| `NIX-DL-FAKE-BROWSER` | rule | 40 | T1036 | A download tool pretended to be a web browser |
 | `NIX-EXFIL-API` | rule | 52 | T1102 | A command talks to an online service the way remote-control malware does |
 | `NIX-EXFIL-SITE` | rule | 70 | T1567 | A command talks to a site often used to sneak data out |
 | `NIX-EXFIL-UPLOAD` | rule | 74 | T1048 | A command is uploading your private files to the internet |

@@ -63,7 +63,8 @@ Two rules use the name look-ups (event 22):
 - **Scripting languages** (`LANG-RECON`, `LANG-KILL`, `LANG-TOOLS`, `LANG-TEMPFILE`): Python, Node.js, Ruby,
   Perl, PHP, Java and similar doing what ordinary scripts rarely do: several look-around commands in a row,
   force-closing a browser or wallet, starting Windows tools that change how the PC starts or hide files, or
-  running a disguised file from the temporary folder. The first two also apply to a program started from
+  running a disguised file from the temporary folder. For these, "Yes" stops the script itself (the tool it
+  started has usually finished already), and "Always allow" remembers the command together with the script. The first two also apply to a program started from
   Downloads, Temp or Public, because stealers written in Python are usually packed into one `.exe`.
 - **A browser under remote control** (`BROWSER-DEBUG`, `BROWSER-HIDDEN`): Chrome, Edge, Brave, Firefox...
   started with a remote-debugging option or an add-on loaded from a folder, more serious when the window is
@@ -71,6 +72,9 @@ Two rules use the name look-ups (event 22):
   (Puppeteer, Playwright, Selenium, VS Code debugging) are recognised and left alone.
 - **The lock on saved logins** (`BROWSER-LOCK-OFF`): the policy that switches off the browser's protection of
   saved passwords and cookies.
+- **A download tool dressed as a browser** (`DL-FAKE-BROWSER`): `curl`, `wget` or PowerShell told to introduce
+  itself to the site as Chrome or another browser. A low score alone (honest scripts do it too), higher when
+  what was fetched is run at once.
 - **Online services in a command** (`EXFIL-SITE`, `EXFIL-API`): a command that uses a chat webhook, a paste
   site, a quick tunnel, a crypto-network gateway, or the programming address of a service such as Slack,
   Notion or Google Sheets.
@@ -175,6 +179,7 @@ Generated with `pawlice docs list windows md`. Details of one: `pawlice docs <ID
 | `DEF-RT-OFF` | rule | 85 | T1562.001 | Your antivirus protection was switched off |
 | `DEF-TAMPER` | rule | 65 | T1562.001 | Something tried to change your antivirus settings and was blocked |
 | `DL-DOUBLE` | rule | 78 | T1036.007 | You downloaded a program disguised as a document |
+| `DL-FAKE-BROWSER` | rule | 40 | T1036 | A download tool pretended to be a web browser |
 | `DL-RISKY` | rule | 40 | T1204.002 | You downloaded a type of file attackers love |
 | `DL-SOURCE` | rule | 65 | T1204.002 | You downloaded a file from a site attackers like |
 | `DOUBLE-EXT` | rule | 80 | T1036.007 | A program disguised as a document was started |

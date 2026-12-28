@@ -56,7 +56,8 @@ Among the command rules: a scripting language (Python, Node.js, Ruby, Perl...) r
 file from `/tmp` (`NIX-LANG-TEMPFILE`) or starting a tool that captures the screen, reads the clipboard or
 opens saved passwords (`NIX-LANG-TOOLS`); a browser started under remote control (`BROWSER-DEBUG`,
 `BROWSER-HIDDEN`); a command using a chat webhook, a quick tunnel, a crypto-network gateway or the programming
-address of an online service (`NIX-EXFIL-SITE`, `NIX-EXFIL-API`). The fake "I'm not a robot" name
+address of an online service (`NIX-EXFIL-SITE`, `NIX-EXFIL-API`); a download tool told to introduce itself as
+a browser (`NIX-DL-FAKE-BROWSER`, a low score unless what it fetched is run at once). The fake "I'm not a robot" name
 (`NIX-CF-LURE`) is kept for commands that show bait to the person; a command that only mentions a word like
 "captcha" is reported as `NIX-LURE-WORD`.
 
@@ -160,6 +161,7 @@ Generated with `pawlice docs list linux md`. Details of one: `pawlice docs <ID>`
 | `NIX-CRON-NET` | rule | 80 | T1053.003 | A command is planting a task that downloads and runs things by itself |
 | `NIX-DISABLE-SEC` | rule | 82 | T1562.001 | A protection of this computer is being switched off |
 | `NIX-DL-CHAIN` | rule | 78 | T1105 | A program was downloaded, made runnable and started in one go |
+| `NIX-DL-FAKE-BROWSER` | rule | 40 | T1036 | A download tool pretended to be a web browser |
 | `NIX-EXFIL-API` | rule | 52 | T1102 | A command talks to an online service the way remote-control malware does |
 | `NIX-EXFIL-SITE` | rule | 70 | T1567 | A command talks to a site often used to sneak data out |
 | `NIX-EXFIL-UPLOAD` | rule | 74 | T1048 | A command is uploading your private files to the internet |

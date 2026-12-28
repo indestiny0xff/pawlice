@@ -105,7 +105,10 @@ const (
 
 // identity is everything stable we know about what an alert is about. An
 // exception matches when each part it mentions is equal.
-type identity struct{ program, parent, text string }
+type identity struct {
+	program, parent, text string
+	through               bool // parent is the script found higher in the chain, not the direct parent
+}
 
 // NormText makes a command or entry comparable: spaces collapsed, and very
 // long texts replaced by a fingerprint.
@@ -215,6 +218,9 @@ func (e *Engine) identify(r *Rule, ev *Event) identity {
 	if p := ev.F("parent"); p != "" {
 		id.parent = firstProgram(p)
 	}
+	if img, _ := starterOf(r, ev); img != "" {
+		id.parent, id.through = baseName(img), true
+	}
 	switch ev.Kind {
 	case KindProc, KindScript, KindRunMRU, KindClipboard, KindDownload:
 		t := ev.Text
@@ -271,6 +277,14 @@ func (e *Engine) propose(r *Rule, ev *Event, id identity) *Allow {
 	}
 	switch ev.Kind {
 	case KindProc:
+		if id.through { // "taskkill" alone would allow every script: keep the command and the script together
+			if t := textual(ByCommand, "this exact command"); t != nil {
+				t.Parent = id.parent
+				t.Label += ", when it is started through " + id.parent
+				return t
+			}
+			return nil
+		}
 		if !generic(id.program) {
 			return program(true)
 		}
@@ -373,6 +387,33 @@ func AddAllow(path string, a Allow) (Allow, error) {
 		a.Added = time.Now()
 	}
 	return a, saveAllow(path, append(list, a))
+}
+
+// EditAllow changes exception number n in place (it keeps its number and its
+// date) and returns the result. found is false when the file has no such
+// number. change may refuse by returning an error.
+func EditAllow(path string, n int, change func(*Allow) error) (out Allow, found bool, err error) {
+	list, err := LoadAllow(path)
+	if err != nil {
+		return out, false, err
+	}
+	for i := range list {
+		if list[i].N != n {
+			continue
+		}
+		a := list[i]
+		if err := change(&a); err != nil {
+			return list[i], true, err
+		}
+		for j := range list {
+			if j != i && sameAllow(&list[j], &a) {
+				return list[i], true, fmt.Errorf("exception #%d already covers exactly that", list[j].N)
+			}
+		}
+		list[i] = a
+		return a, true, saveAllow(path, list)
+	}
+	return out, false, nil
 }
 
 // RemoveAllow deletes the exceptions for which pick says yes and returns them.

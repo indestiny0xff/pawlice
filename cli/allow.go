@@ -31,6 +31,10 @@ An exception always belongs to ONE rule and is as narrow as possible. Everything
           +5y years   +6M months   +2w weeks   +30d days   +12h hours   +45m minutes   +90s seconds   +forever
         (capital M = months, small m = minutes). Without it: ` + rules.DefaultSpan + `. Adding the same thing again changes its duration.
         The "Always allow" button in the cat's window has no end date.
+  pawlice allow edit <number> [--program <path or name>] [--parent <name>] [--command "<exact command>"]
+                             [--file <name>] [--site <name>] [--rule <RULE>] [+duration]
+                                             change an exception in place: it keeps its number.
+                                             Only what you name changes. --parent "" removes the "started by" part.
   pawlice allow remove <number>              take one exception back        (remove all: every one of them)
 
 Switch a whole rule off or on again:
@@ -77,7 +81,7 @@ func allowList() int {
 	if len(own) > 0 {
 		fmt.Println("\nNumbers from 1001 are your own (clipboard and Downloads warnings); you can remove them without administrator rights.")
 	}
-	fmt.Println("\nTake one back:  pawlice allow remove <No.>")
+	fmt.Println("\nChange one:     pawlice allow edit <No.> ...\nTake one back:  pawlice allow remove <No.>")
 	return 0
 }
 
@@ -192,6 +196,115 @@ func allowAdd(args []string) int {
 	return 0
 }
 
+// allowEdit changes one exception in place.
+func allowEdit(args []string) int {
+	if len(args) < 2 {
+		fmt.Println(`Say which one and what to change, for example:
+  pawlice allow edit 3 +30d                      only how long it lasts
+  pawlice allow edit 3 --parent explorer         only when started by this program
+  pawlice allow edit 3 --program C:\Tools\mytool.exe
+  pawlice allow edit 3 --command "<exact command>"
+Numbers: pawlice allow list`)
+		return 1
+	}
+	n, err := strconv.Atoi(args[0])
+	if err != nil {
+		fmt.Println("Give me the number shown by: pawlice allow list")
+		return 1
+	}
+	now := time.Now()
+	type set struct{ opt, val string }
+	var sets []set
+	span := ""
+	for i := 1; i < len(args); i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "+") {
+			span = a
+			continue
+		}
+		switch a {
+		case "--program", "--parent", "--command", "--file", "--site", "--rule":
+		default:
+			fmt.Println("I don't know the option " + a + ". Use --program, --parent, --command, --file, --site, --rule or a duration such as +30d.")
+			return 1
+		}
+		if i+1 >= len(args) {
+			fmt.Println("The option " + a + " needs a value.")
+			return 1
+		}
+		sets = append(sets, set{a, strings.TrimSpace(args[i+1])})
+		i++
+	}
+	var until time.Time
+	if span != "" {
+		if until, err = rules.ParseSpan(span, now); err != nil {
+			fmt.Println(err)
+			return 1
+		}
+	}
+	before := ""
+	change := func(a *rules.Allow) error {
+		before = a.Describe()
+		if a.By == rules.ByRule && len(sets) > 0 {
+			return fmt.Errorf("#%d switches the whole rule %s off; only its duration can be changed. To allow one thing instead: pawlice rules on %s, then pawlice allow add", a.N, a.Rule, a.Rule)
+		}
+		for _, s := range sets {
+			if s.val == "" && s.opt != "--parent" {
+				return fmt.Errorf("the option %s needs a value", s.opt)
+			}
+			switch s.opt {
+			case "--rule":
+				id, ok := knownRule(s.val)
+				if !ok {
+					return fmt.Errorf("I don't know a rule called %q. See them all with: pawlice docs list", s.val)
+				}
+				a.Rule = id
+				continue // what it covers stays the same
+			case "--program":
+				a.Program = s.val
+				if a.Text == "" {
+					a.By = rules.ByProgram
+				}
+			case "--parent":
+				a.Parent = s.val
+			case "--command":
+				a.By, a.Text = rules.ByCommand, rules.NormText(s.val)
+			case "--file":
+				a.By, a.Text = rules.ByFile, rules.NormText(s.val)
+			case "--site":
+				a.Rule, a.By, a.Text, a.Program, a.Parent = rules.DownloadSourceID, rules.BySite, "site:"+strings.ToLower(s.val), "", ""
+			}
+			a.Label = "" // the old description no longer fits
+		}
+		if a.By != rules.ByRule && a.Program == "" && a.Text == "" {
+			return fmt.Errorf("that would leave the exception empty")
+		}
+		if span != "" {
+			a.Until = until
+		}
+		return nil
+	}
+	for _, path := range []string{core.AllowFile(), core.UserAllowFile()} {
+		got, found, err := rules.EditAllow(path, n, change)
+		if !found && err == nil {
+			continue
+		}
+		if err != nil {
+			if os.IsPermission(err) || strings.Contains(strings.ToLower(err.Error()), "denied") {
+				fmt.Printf("I could not change the allow list: %v\n%s\n", err, needAdmin)
+			} else {
+				fmt.Printf("Not changed: %v.\n", err)
+			}
+			return 1
+		}
+		fmt.Printf("Changed exception #%d (rule %s).\n  before: %s\n  now:    %s\n  lasts until: %s\n", got.N, got.Rule, before, got.Describe(), got.Lasts(now))
+		note("An exception in the allow list was changed", fmt.Sprintf("#%d  %s  %s  (until: %s; before: %s)", got.N, got.Rule, got.Describe(), got.Lasts(now), before))
+		return 0
+	}
+	fmt.Println("No exception has that number. See them with: pawlice allow list")
+	return 1
+}
+
 func allowRemove(args []string) int {
 	if len(args) != 1 {
 		fmt.Println("Which one? pawlice allow remove <number>   (numbers: pawlice allow list)")
@@ -247,6 +360,8 @@ func Allow(args []string) int {
 		return allowRecent()
 	case "add":
 		return allowAdd(args[1:])
+	case "edit", "change":
+		return allowEdit(args[1:])
 	case "remove", "rm", "delete":
 		return allowRemove(args[1:])
 	}

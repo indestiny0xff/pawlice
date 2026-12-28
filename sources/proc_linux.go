@@ -196,8 +196,9 @@ func procEvent(p ProcInfo, text string) *rules.Event {
 	parent, _ := readProc(p.PPID)
 	// who started the program that started this one, and so on upwards
 	var chain []string
+	var pids []int
 	for up, hops := parent, 0; up.PID > 1 && hops < 6; hops++ {
-		chain = append(chain, up.Image)
+		chain, pids = append(chain, up.Image), append(pids, up.PID)
 		next, ok := readProc(up.PPID)
 		if !ok {
 			break
@@ -206,7 +207,7 @@ func procEvent(p ProcInfo, text string) *rules.Event {
 	}
 	return &rules.Event{Kind: rules.KindProc, Source: "Programs", Channel: "proc", Text: text, Time: time.Now(),
 		Fields: map[string]string{"cmdline": text, "image": p.Image, "pid": strconv.Itoa(p.PID), "ppid": strconv.Itoa(p.PPID),
-			"parent": parent.Cmdline, "ancestors": rules.JoinAncestors(chain), "uid": strconv.Itoa(p.UID)}}
+			"parent": parent.Cmdline, "ancestors": rules.JoinAncestors(chain), "ancestorpids": rules.JoinPids(pids), "uid": strconv.Itoa(p.UID)}}
 }
 
 func report(p ProcInfo, emit func(*rules.Event)) {

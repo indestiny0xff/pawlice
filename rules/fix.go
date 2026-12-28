@@ -47,6 +47,11 @@ func fixFor(r *Rule, e *Event, level int) *Fix {
 			return nil
 		}
 		pid, image = e.F("pid"), e.F("image")
+		// A rule about what a script started: the tool has usually finished
+		// already, the one to stop is the script behind it.
+		if img, p := starterOf(r, e); img != "" && pidOK(p) {
+			return &Fix{Kind: FixKill, Question: "Want me to stop " + baseName(img) + "?", Target: strings.TrimSpace(p), Arg: img}
+		}
 	}
 	if !pidOK(pid) {
 		return nil

@@ -132,6 +132,7 @@ start-up entry), tells you exactly what he will stay quiet about, and keeps watc
 pawlice allow list                                   what is allowed
 pawlice allow add NIX-TMP-EXEC --program mytool      add an exception by hand (lasts 5 years)
 pawlice allow add NIX-TMP-EXEC --program mytool +30d same, for 30 days (+5y +6M +2w +30d +12h +45m +90s +forever)
+pawlice allow edit 2 --parent explorer +1y           change one in place (it keeps its number)
 pawlice allow remove 2                               take one back
 pawlice rules off NIX-HISTORY                        switch a whole rule off (on again: rules on)
 ```
