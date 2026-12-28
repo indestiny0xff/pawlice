@@ -67,7 +67,16 @@ var pauseFrom70 = []string{"T1486", "T1490", "T1485", // ransomware, backups del
 // Rules for which an angry alert (70+) is enough to pause, whatever their
 // technique: code found running from memory. (A hidden program alone scores
 // 62 and is not paused: honest self-unpacking software shows that too.)
-var pauseRules70 = map[string]bool{"MEM-THREAD": true, "MEM-PROGRAM": true, "NIX-MEMFD-EXEC": true}
+var pauseRules70 = map[string]bool{"MEM-THREAD": true, "MEM-PROGRAM": true, "NIX-MEMFD-EXEC": true,
+	// a crypto wallet being opened or copied: gone in seconds
+	"NIX-WALLET": true, "ACC-WALLET": true,
+	// a remote-control backdoor: someone can type commands while it runs
+	"REVSHELL": true,
+	// a program lying about what it is
+	"MASQ-SYS": true, "RENAMED-TOOL": true, "DOUBLE-EXT": true, "NIX-MASQ": true,
+	// Windows tools running code straight from the internet
+	"LOL-MSHTA": true, "LOL-REGSVR32": true,
+}
 
 // ShouldPause reports whether an alert is serious enough for the program
 // behind it to be put on pause until the user answers (when that option is

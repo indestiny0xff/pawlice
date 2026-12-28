@@ -119,6 +119,23 @@ func TestEditAllow(t *testing.T) {
 	_ = b
 }
 
+func TestPauseRulesExist(t *testing.T) {
+	known := map[string]bool{}
+	for _, os := range []string{"linux", "darwin"} {
+		for _, r := range RulesFor(os) {
+			known[r.ID] = true
+		}
+	}
+	for _, r := range All {
+		known[r.ID] = true
+	}
+	for id := range pauseRules70 {
+		if !known[id] {
+			t.Errorf("pause list names a rule that does not exist: %s", id)
+		}
+	}
+}
+
 func TestShouldPause(t *testing.T) {
 	kill := &Fix{Kind: FixKill, Target: "42"}
 	cases := []struct {
@@ -140,6 +157,11 @@ func TestShouldPause(t *testing.T) {
 		{"hidden program and code running", &Alert{RuleID: "MEM-PROGRAM", Score: 88, Mitre: "T1620", Fix: kill}, true},
 		{"hidden program only", &Alert{RuleID: "MEM-PROGRAM", Score: 62, Mitre: "T1620", Fix: kill}, false},
 		{"program with no file (Linux)", &Alert{RuleID: "NIX-MEMFD-EXEC", Score: 82, Mitre: "T1620", Fix: kill}, true},
+		{"wallet theft", &Alert{RuleID: "NIX-WALLET", Score: 88, Mitre: "T1005", Fix: kill}, true},
+		{"backdoor", &Alert{RuleID: "REVSHELL", Score: 88, Mitre: "T1059.001", Fix: kill}, true},
+		{"impostor system program", &Alert{RuleID: "MASQ-SYS", Score: 85, Mitre: "T1036.005", Fix: kill}, true},
+		{"mshta from the internet", &Alert{RuleID: "LOL-MSHTA", Score: 85, Mitre: "T1218.005", Fix: kill}, true},
+		{"download and run, ordinary", &Alert{RuleID: "PS-CRADLE", Score: 84, Mitre: "T1059.001", Fix: kill}, false},
 		{"another injection rule, angry", &Alert{RuleID: "SYS-INJECT", Score: 75, Mitre: "T1055", Fix: kill}, false},
 		{"nothing", nil, false},
 	}

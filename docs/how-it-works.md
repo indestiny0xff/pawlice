@@ -120,6 +120,10 @@ started. Nothing is lost if you answer No.
   `MEM-THREAD` (88), or on Linux a program with no file at all (`NIX-MEMFD-EXEC`). A hidden program alone
   (`MEM-PROGRAM`, 62) shows the cat but is not frozen: honest software that unpacks itself looks the same.
 
+- the score is 70 or more and the rule is one of these: a crypto wallet being opened or copied (`NIX-WALLET`,
+  `ACC-WALLET`); a remote-control backdoor (`REVSHELL`); a program lying about what it is (`MASQ-SYS`,
+  `RENAMED-TOOL`, `DOUBLE-EXT`, `NIX-MASQ`); a Windows tool running code straight from the internet
+  (`LOL-MSHTA`, `LOL-REGSVR32`); or
 - on Windows, the score is 70 or more and the alert is about a command typed or pasted in the Run box
   (Win+R) or the Explorer address bar: he looks for the program that command started and freezes it with everything it
   started. If the command had already finished there is nothing left to freeze, and the alert says so by
