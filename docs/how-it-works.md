@@ -123,7 +123,9 @@ started. Nothing is lost if you answer No.
 - the score is 70 or more and the rule is one of these: a crypto wallet being opened or copied (`NIX-WALLET`,
   `ACC-WALLET`); a remote-control backdoor (`REVSHELL`); a program lying about what it is (`MASQ-SYS`,
   `RENAMED-TOOL`, `DOUBLE-EXT`, `NIX-MASQ`); a Windows tool running code straight from the internet
-  (`LOL-MSHTA`, `LOL-REGSVR32`); or
+  (`LOL-MSHTA`, `LOL-REGSVR32`); the first step of an attack, where pausing stops the next one: a command
+  switching the antivirus or the firewall off (`AV-OFF`, `FW-OFF`), erasing the activity logs (`LOG-CLEAR`),
+  or taking administrator rights without asking (`UAC-BYPASS`); or
 - on Windows, the score is 70 or more and the alert is about a command typed or pasted in the Run box
   (Win+R) or the Explorer address bar: he looks for the program that command started and freezes it with everything it
   started. If the command had already finished there is nothing left to freeze, and the alert says so by

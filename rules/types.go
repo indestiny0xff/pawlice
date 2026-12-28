@@ -76,6 +76,9 @@ var pauseRules70 = map[string]bool{"MEM-THREAD": true, "MEM-PROGRAM": true, "NIX
 	"MASQ-SYS": true, "RENAMED-TOOL": true, "DOUBLE-EXT": true, "NIX-MASQ": true,
 	// Windows tools running code straight from the internet
 	"LOL-MSHTA": true, "LOL-REGSVR32": true,
+	// the first step of an attack: protections switched off, tracks erased,
+	// administrator rights taken without asking. Pausing stops the next step.
+	"AV-OFF": true, "FW-OFF": true, "LOG-CLEAR": true, "UAC-BYPASS": true,
 }
 
 // ShouldPause reports whether an alert is serious enough for the program
