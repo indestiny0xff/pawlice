@@ -53,10 +53,14 @@ func fixFor(r *Rule, e *Event, level int) *Fix {
 			return &Fix{Kind: FixKill, Question: "Want me to stop " + baseName(img) + "?", Target: strings.TrimSpace(p), Arg: img}
 		}
 	}
+	up, upPid := "", ""
+	if r.Fix == "" {
+		up, upPid = launcherOf(e)
+	}
 	if !pidOK(pid) {
 		return nil
 	}
-	return &Fix{Kind: FixKill, Question: "Want me to stop it?", Target: strings.TrimSpace(pid), Arg: image}
+	return &Fix{Kind: FixKill, Question: "Want me to stop it?", Target: strings.TrimSpace(pid), Arg: image, Up: upPid, UpArg: up}
 }
 
 // fixForChange is the remedy for something a watch found.

@@ -134,6 +134,23 @@ started. Nothing is lost if you answer No.
 Alerts about a setting, a start-up entry, the clipboard or a download have no running program to freeze and
 are never paused. For the rules about scripting languages, the script itself is frozen.
 
+**Which program.** Many alerts are about a small system tool (`netsh`, `wevtutil`, `reg`, a shell one-liner)
+that finishes in an instant. Freezing the tool would be too late and beside the point: what matters is the
+program that launched it, which is still running and about to do the next thing. So when the alert is about
+a tool or a shell, he climbs the chain of "who started whom", through the shells, and freezes the first real
+program he finds, with everything it started. Yes then stops that program.
+
+| What happened | What is frozen |
+|---|---|
+| `invoice.exe` ran `cmd /c netsh ...` | `invoice.exe` and all it started |
+| a Python script ran PowerShell, which ran `reg` | the Python script |
+| a batch file was double-clicked | the shell running the batch file |
+| the command was typed in a terminal | that terminal tab's shell, never the terminal or the editor itself |
+| the alert is about an ordinary program (not a tool) | that program itself, never what started it |
+
+A terminal, a code editor, the desktop and the parts of the system are never frozen this way. When the
+launcher is already gone, the tool itself is frozen if it is still there.
+
 **Answering later.** `pawlice paused` lists what is frozen, `pawlice paused stop <No.>` and
 `pawlice paused continue <No.>` answer without the cat. The list survives a restart of the service. Restarting
 the computer ends every program, frozen or not. Removing Pawlice lets everything continue, so that nothing

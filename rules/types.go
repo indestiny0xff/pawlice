@@ -311,6 +311,11 @@ type Fix struct {
 	Target   string `json:"target,omitempty"`
 	Arg      string `json:"arg,omitempty"`
 	Old      string `json:"old,omitempty"`
+	// For "kill": the program that launched the tool the alert is about
+	// (pid and path), when there is one. It is what gets paused, and then
+	// stopped on Yes, instead of the tool, which has usually finished.
+	Up    string `json:"up,omitempty"`
+	UpArg string `json:"upArg,omitempty"`
 }
 
 // Fix kinds. The first group needs the background service (administrator

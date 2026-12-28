@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -80,7 +81,20 @@ func Hold(a *rules.Alert, cfg core.Config, logf func(string, ...any)) {
 	if a.Fix.Kind == rules.FixKillCmd {
 		name, err = fix.HoldCommand(a.ID, a.RuleID, a.Title, a.Fix.Arg)
 	} else {
-		name, err = fix.Hold(a.ID, a.RuleID, a.Title, a.Fix.Target, a.Fix.Arg)
+		// The program that launched the tool, when there is one: the tool has
+		// usually finished already, its launcher has not. From then on Yes
+		// stops that program (and the tool with it).
+		err = errors.New("no launcher")
+		if a.Fix.Up != "" {
+			if name, err = fix.Hold(a.ID, a.RuleID, a.Title, a.Fix.Up, a.Fix.UpArg); err == nil {
+				a.Fix.Target, a.Fix.Arg = a.Fix.Up, a.Fix.UpArg
+			} else {
+				logf("pause launcher target=%q: %v", a.Fix.Up, err)
+			}
+		}
+		if err != nil {
+			name, err = fix.Hold(a.ID, a.RuleID, a.Title, a.Fix.Target, a.Fix.Arg)
+		}
 	}
 	if err != nil {
 		logf("pause target=%q: %v", a.Fix.Target, err)
