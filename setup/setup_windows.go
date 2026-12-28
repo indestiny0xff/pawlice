@@ -27,6 +27,7 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"pawlice/core"
+	"pawlice/fix"
 	"pawlice/rules"
 )
 
@@ -535,6 +536,7 @@ func Uninstall(report Progress) error {
 
 	set(0, Running, "")
 	stopEverything()
+	fix.ReleaseAll() // nothing may stay on pause with nobody left to answer
 	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, runKey, registry.SET_VALUE); err == nil {
 		k.DeleteValue(core.Name)
 		k.Close()

@@ -55,7 +55,42 @@ type Alert struct {
 	Source   string    `json:"source,omitempty"`
 	Also     []string  `json:"also,omitempty"`
 	Fix      *Fix      `json:"fix,omitempty"`
-	Allow    *Allow    `json:"allow,omitempty"` // the exception the cat can offer ("Always allow")
+	Allow    *Allow    `json:"allow,omitempty"`  // the exception the cat can offer ("Always allow")
+	Paused   bool      `json:"paused,omitempty"` // the program was put on pause until the user answers
+}
+
+// Techniques for which an angry alert (70+) is already enough to pause:
+// destroying or encrypting files, and stealing passwords, cookies or keys.
+var pauseFrom70 = []string{"T1486", "T1490", "T1485", // ransomware, backups deleted, wiping
+	"T1003", "T1555", "T1539", "T1552", "T1185", "T1056"} // password stores, browser logins and cookies, keys, browser hijack, fake password windows
+
+// Rules for which an angry alert (70+) is enough to pause, whatever their
+// technique: code found running from memory. (A hidden program alone scores
+// 62 and is not paused: honest self-unpacking software shows that too.)
+var pauseRules70 = map[string]bool{"MEM-THREAD": true, "MEM-PROGRAM": true, "NIX-MEMFD-EXEC": true}
+
+// ShouldPause reports whether an alert is serious enough for the program
+// behind it to be put on pause until the user answers (when that option is
+// on): a furious alert, or an angry one about ransomware or password theft. It needs a known
+// program, so only alerts that offer "stop it" qualify.
+func ShouldPause(a *Alert) bool {
+	if a == nil || a.Fix == nil || a.Fix.Kind != FixKill {
+		return false
+	}
+	if a.Score >= 90 {
+		return true
+	}
+	if a.Score >= 70 {
+		if pauseRules70[a.RuleID] {
+			return true
+		}
+		for _, t := range pauseFrom70 {
+			if strings.HasPrefix(a.Mitre, t) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Levels: 0 = only written in the notebook, 1..4 = the cat shows up.

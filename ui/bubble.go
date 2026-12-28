@@ -236,6 +236,9 @@ func RenderAlert(a *rules.Alert, more int, scale float64, frame int) *Scene {
 	foot := "Click the cat to send him back on patrol"
 	if a.Fix != nil {
 		foot = "Yes or No: the choice is yours"
+		if a.Paused {
+			foot = "Yes stops it for good  -  No lets it continue"
+		}
 	} else if a.Allow != nil {
 		foot = "Click the cat to send him back"
 	}

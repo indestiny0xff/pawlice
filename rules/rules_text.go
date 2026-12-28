@@ -42,7 +42,7 @@ const (
 	// in Python or JavaScript shows up as one of these (or, once packed into a
 	// single file, as a program in a downloads or temporary folder).
 	langWin    = `(^|[\\/])(python[\d.]*w?|pyw?|node|nodejs|bun|deno|rubyw?|perl|wperl|php|php-cgi|lua[\d.]*|luajit|javaw?|rscript|tclsh[\d.]*|wish[\d.]*|autoit3(_x64)?|autohotkey\w*)\.exe(\s|$)`
-	oddDirWin  = `\\(temp|tmp|downloads)\\[^<]*\.exe(\s|$)|\\users\\public\\[^<]*\.exe(\s|$)`
+	oddDirWin  = `(` + winOddExe + `)(\s|$)`
 	langNix    = `(^|/)(python[\d.]*|node|nodejs|bun|deno|ruby[\d.]*|perl[\d.]*|php[\d.]*|lua[\d.]*|luajit|java|rscript|tclsh[\d.]*)(\s|$)`
 	langRunner = `(python[\d.]*w?|pyw?|node|nodejs|bun|deno|rubyw?|perl|php|lua[\d.]*|luajit|rscript|tclsh[\d.]*)(\.exe)?["']?`
 	// what build tools legitimately ask Windows
@@ -289,7 +289,7 @@ var TextRules = []Rule{
 		"A Windows tool was used in an unusual way (rundll32)",
 		"rundll32 was asked to run code from a strange place or in a strange way. Attackers use it because it is a trusted Windows program.",
 		advScan,
-		`rundll32(\.exe)?[^\n]{0,200}(javascript:|vbscript:|mshtml,\s*runhtmlapplication|\\appdata\\|\\temp\\|\\users\\public\\|\\downloads\\|shell32(\.dll)?,\s*shellexec_rundll|pcwutl(\.dll)?,\s*launchapplication|advpack(\.dll)?,\s*(launchinfsection|registerocx)|zipfldr(\.dll)?,\s*routethecall)`),
+		`rundll32(\.exe)?[^\n]{0,200}(javascript:|vbscript:|mshtml,\s*runhtmlapplication|\\appdata\\|\\temp\\|\\users\\public\\|\\downloads\\|`+winOddCmd+`|shell32(\.dll)?,\s*shellexec_rundll|pcwutl(\.dll)?,\s*launchapplication|advpack(\.dll)?,\s*(launchinfsection|registerocx)|zipfldr(\.dll)?,\s*routethecall)`),
 
 	tx("LOL-CERTUTIL", 78, "T1105",
 		"A Windows tool was used to download or unpack a hidden file (certutil)",
@@ -317,7 +317,7 @@ var TextRules = []Rule{
 		"A script file was run from a suspicious folder",
 		"A .js or .vbs script was run from Downloads or a temporary folder. Scripts like that usually come from email attachments or shady downloads.",
 		advPw,
-		`(wscript|cscript)(\.exe)?[^\n]{0,200}(\\appdata\\|\\temp\\|\\downloads\\|\\users\\public\\|\\programdata\\)[^\n]{0,200}\.(js|jse|vbs|vbe|wsf|wsh)\b|(wscript|cscript)(\.exe)?[^\n]{0,60}//e:(jscript|vbscript)`),
+		`(wscript|cscript)(\.exe)?[^\n]{0,200}(\\appdata\\|\\temp\\|\\downloads\\|\\users\\public\\|\\programdata\\|`+winOddCmd+`)[^\n]{0,200}\.(js|jse|vbs|vbe|wsf|wsh)\b|(wscript|cscript)(\.exe)?[^\n]{0,60}//e:(jscript|vbscript)`),
 
 	tx("CURL-PIPE", 75, "T1105",
 		"Something was downloaded and run in one go",
@@ -329,7 +329,7 @@ var TextRules = []Rule{
 		"A developer tool was used to run something unusual",
 		"A Windows/.NET developer tool was used to run code from a temporary folder or the internet. It is a known way to sneak past protections.",
 		advDev,
-		`(installutil|regasm|regsvcs|cmstp|odbcconf|ieexec|mavinject|microsoft\.workflow\.compiler|msxsl|presentationhost)(\.exe)?[^\n]{0,200}(\\appdata\\|\\temp\\|\\users\\public\\|\\downloads\\|https?://|/injectrunning)`),
+		`(installutil|regasm|regsvcs|cmstp|odbcconf|ieexec|mavinject|microsoft\.workflow\.compiler|msxsl|presentationhost)(\.exe)?[^\n]{0,200}(\\appdata\\|\\temp\\|\\users\\public\\|\\downloads\\|`+winOddCmd+`|https?://|/injectrunning)`),
 
 	tx("SSH-PROXY", 75, "T1218",
 		"A hidden command was smuggled through a trusted tool",
@@ -526,8 +526,8 @@ var amplifiers = []amp{
 // started it is a script runner or sits in a folder where downloads and
 // temporary files land.
 var (
-	reOddStarterWin = re(`\\(wscript|cscript|mshta|rundll32|regsvr32)\.exe|\\(temp|tmp|downloads)\\|\\users\\public\\|\\programdata\\[^\\"]+\.exe|\\appdata\\roaming\\[^\\"]+\.exe`)
-	reOddStarterNix = re(`^["']?(/tmp/|/var/tmp/|/dev/shm/|/private/tmp/|/users/shared/|/(home|users)/[^/]+/(downloads/|\.[^/]+/))|\b(curl|wget)\b`)
+	reOddStarterWin = re(`\\(wscript|cscript|mshta|rundll32|regsvr32)\.exe|\\(temp|tmp|downloads)\\|\\users\\public\\|` + winOddExe)
+	reOddStarterNix = re(`^["']?(` + nixWritableDirs + `|` + macUserTmp + `|` + nixMounted + `|` + nixPersonal + `|/(home|users)/[^/]+/\.[^/]+/|/?memfd:)|\b(curl|wget)\b`)
 )
 
 // A download tool told to introduce itself as a browser.

@@ -228,3 +228,77 @@ func userOff(name string) (string, error) {
 	}
 	return fmt.Sprintf("I locked the account %s. Nobody can log in with it any more, and nothing was deleted.", name), nil
 }
+
+// ------------------------------------------------------------------- pause
+
+// pauseTree freezes a program and everything it started. Nothing is closed
+// or lost: resumeProcs sets it going again exactly where it was.
+func pauseTree(pidText, image string) ([]Frozen, string, error) {
+	pid, err := strconv.Atoi(strings.TrimSpace(pidText))
+	if err != nil || pid <= 1 || pid == os.Getpid() {
+		return nil, "", errors.New("that is not something I can pause")
+	}
+	ps := snapshot()
+	now := imageOf(pid, ps)
+	if now == "" {
+		return nil, "", errors.New("it had already finished")
+	}
+	name := filepath.Base(now)
+	if image != "" && filepath.Base(image) != name {
+		return nil, "", errors.New("it had already finished")
+	}
+	if reVital.MatchString(strings.ToLower(name)) {
+		return nil, "", fmt.Errorf("%s is a vital part of the system", name)
+	}
+	kids := map[int][]int{}
+	for _, p := range ps {
+		kids[p.ppid] = append(kids[p.ppid], p.pid)
+	}
+	order := []int{pid} // parents first, so they cannot start anything new
+	var walk func(int, int)
+	walk = func(p, depth int) {
+		if depth > 12 || len(order) > 400 {
+			return
+		}
+		for _, k := range kids[p] {
+			order = append(order, k)
+			walk(k, depth+1)
+		}
+	}
+	walk(pid, 0)
+	var out []Frozen
+	for _, p := range order {
+		n := filepath.Base(imageOf(p, ps))
+		if p <= 1 || p == os.Getpid() || n == "." || reVital.MatchString(strings.ToLower(n)) {
+			continue
+		}
+		if syscall.Kill(p, syscall.SIGSTOP) == nil {
+			out = append(out, Frozen{PID: p, Name: n})
+		}
+	}
+	if len(out) == 0 || out[0].PID != pid {
+		resumeProcs(out)
+		return nil, "", fmt.Errorf("I could not pause %s", name)
+	}
+	return out, name, nil
+}
+
+func alive(f Frozen) bool {
+	return filepath.Base(imageOf(f.PID, snapshot())) == f.Name
+}
+
+// resumeProcs sets paused programs going again, children first.
+func resumeProcs(list []Frozen) int {
+	ps := snapshot()
+	n := 0
+	for i := len(list) - 1; i >= 0; i-- {
+		f := list[i]
+		if filepath.Base(imageOf(f.PID, ps)) != f.Name {
+			continue // gone, or the number now belongs to another program
+		}
+		if syscall.Kill(f.PID, syscall.SIGCONT) == nil {
+			n++
+		}
+	}
+	return n
+}

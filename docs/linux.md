@@ -49,6 +49,9 @@ For each one the service reads the command line, the program path, the parent an
   used as a signal to look at the list at once.
 - A program that starts and ends within a few milliseconds can be missed by the fallback. The file-access
   watch below does not have that weakness.
+- **Programs with no file** (started from a piece of memory, `NIX-MEMFD-EXEC`) and programs started from a
+  folder anyone can write to or from the trash (`NIX-TMP-EXEC`) are reported; the list of folders is in
+  [how-it-works.md](how-it-works.md#unusual-folders).
 - **The chain of ancestors is kept** (parent, grandparent...), so rules can tell that something was started
   by a scripting language even through a shell.
 
@@ -113,6 +116,15 @@ Stop a program and everything it started (programs the system needs are never st
 quarantine; take one line out of a config file (the file as it was is kept next to it with `.before`); lock a
 new account; empty the clipboard.
 
+**Pause until you answer** (on by default; `--no-pause` at install switches it off): for the most serious alerts the program is frozen until
+you say Yes or No, with no time limit. See [how-it-works.md](how-it-works.md#pause-until-you-answer).
+
+- The program and each program it started get the stop signal (`SIGSTOP`), which a program cannot refuse or catch, parents first; "No" sends `SIGCONT`.
+  A program held by two alerts continues only when both are answered.
+- Before freezing or continuing, the program's name is checked against its process number, because the system
+  reuses numbers.
+- `pawlice paused` shows what is frozen.
+
 ## Limits specific to Linux
 
 - Needs root for the patrol (kernel feeds, files of all users) and a kernel with the usual desktop options
@@ -173,6 +185,7 @@ Generated with `pawlice docs list linux md`. Details of one: `pawlice docs <ID>`
 | `NIX-LOG-CLEAR` | rule | 85 | T1070.002 | Someone is erasing this computer's activity journals |
 | `NIX-LURE-WORD` | rule | 55 | T1204.004 | A command that fetches things talks about a check or a verification |
 | `NIX-MASQ` | rule | 82 | T1036.005 | A program is pretending to be part of the system |
+| `NIX-MEMFD-EXEC` | rule | 82 | T1620 | A program is running straight from memory, without any file |
 | `NIX-MINER` | rule | 85 | T1496 | A crypto-mining program is running |
 | `NIX-PIPE-IP` | rule | 82 | T1059.004 | A command downloaded a program from a bare number address and ran it |
 | `NIX-PIPE-SH` | rule | 55 | T1059.004 | A command downloaded a script and ran it right away |

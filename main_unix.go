@@ -23,15 +23,21 @@ func usage() {
 	fmt.Println("  sudo pawlice uninstall       remove it")
 	fmt.Println("  pawlice status               is he on patrol, and what does he watch?")
 	fmt.Println("  pawlice notebook [n]         the last things he wrote down")
-	fmt.Println("  pawlice demo [1-4]           see his moods, nothing gets installed")
+	fmt.Println("  pawlice demo [1-5]           see his moods (5 = a program put on pause), nothing gets installed")
 	fmt.Println("  pawlice debug [seconds]      run the detections here and print what he sees")
 	fmt.Println("  pawlice docs                 understand the rules, write your own, try a command against them")
 	fmt.Println("  pawlice allow                the allow list: what he stays quiet about (list, add, remove)")
 	fmt.Println()
 	fmt.Println("To choose what he watches, add any of these to 'install':")
 	for _, o := range setup.Options {
-		fmt.Printf("  %-16s don't watch %s\n", o.Flag, o.What)
+		if o.Flag == "--no-pause" {
+			fmt.Printf("  %-16s no %s\n", o.Flag, o.What)
+		} else {
+			fmt.Printf("  %-16s don't watch %s\n", o.Flag, o.What)
+		}
 	}
+	fmt.Println()
+	fmt.Println("  pawlice paused               programs he put on pause that still wait for your answer")
 }
 
 func main() {
@@ -49,6 +55,8 @@ func main() {
 		}
 	}
 	switch cmd {
+	case "paused":
+		os.Exit(cli.Paused(os.Args[2:]))
 	case "install":
 		cfg := core.DefaultConfig()
 		for _, a := range os.Args[2:] {

@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sys/windows/svc"
 
 	"pawlice/core"
+	"pawlice/fix"
 	"pawlice/rules"
 	"pawlice/sources"
 )
@@ -25,6 +26,14 @@ func Run(stop <-chan struct{}, cfg core.Config, statePath string, sink func(*rul
 	go eng.FollowCustom(core.CustomRulesFile(), stop, logf)
 	go eng.FollowAllow(stop, logf, core.AllowFile())
 	var wg sync.WaitGroup
+	var mem *sources.MemScanner
+	if cfg.MemScan {
+		mem = sources.NewMemScanner(stop, func(ev *rules.Event) {
+			if a := eng.Evaluate(ev); a != nil {
+				sink(a)
+			}
+		}, logf)
+	}
 	on := map[string]bool{"security": cfg.SecurityLog, "powershell": cfg.PowerShell, "defender": cfg.Defender, "sysmon": cfg.Sysmon}
 	for _, ch := range sources.Channels {
 		if !on[ch.Group] {
@@ -34,6 +43,9 @@ func Run(stop <-chan struct{}, cfg core.Config, statePath string, sink func(*rul
 		go func(ch sources.Channel) {
 			defer wg.Done()
 			sources.Subscribe(ch, stop, func(ev *rules.Event) {
+				if mem != nil {
+					mem.Note(ev)
+				}
 				if a := eng.Evaluate(ev); a != nil {
 					sink(a)
 				}
@@ -78,10 +90,13 @@ func (handler) Execute(_ []string, r <-chan svc.ChangeRequest, s chan<- svc.Stat
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	pend := newPending()
+	fix.Prune()
+	cfg := core.LoadConfig()
 	go pend.serve(stop, logf)
 	go func() {
 		defer close(done)
-		Run(stop, core.LoadConfig(), core.StateFile(), func(a *rules.Alert) {
+		Run(stop, cfg, core.StateFile(), func(a *rules.Alert) {
+			Hold(a, cfg, logf)
 			pend.add(a)
 			logf("alert %s score=%d %s | %s", a.RuleID, a.Score, a.Title, a.Evidence)
 			if err := core.AppendAlert(core.AlertsFile(), a); err != nil {
@@ -128,6 +143,7 @@ func RunDebug(seconds int) {
 		go func() { time.Sleep(time.Duration(seconds) * time.Second); close(stop) }()
 	}
 	cfg := core.DefaultConfig()
+	cfg.Pause = false // a foreground try-out never freezes anything
 	Run(stop, cfg, filepath.Join(dir, "state.json"), func(a *rules.Alert) {
 		fmt.Printf("ALERT level=%d score=%d rule=%s mitre=%s src=%q\n  %s\n  saw: %s\n", a.Level, a.Score, a.RuleID, a.Mitre, a.Source, a.Title, a.Evidence)
 		for _, x := range a.Also {

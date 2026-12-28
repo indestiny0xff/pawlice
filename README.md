@@ -11,11 +11,22 @@ it in plain words, and the angrier he looks, the more serious it is.
 
 - **No security knowledge needed.** Every alert says what happened, why it matters and what to do.
 - **One question, Yes or No.** When he can fix it (stop the program, undo the change, lock the file away), he
-  asks "Want me to stop it?". He never acts on his own. A third button, **Always allow**, tells him it is fine
+  asks "Want me to stop it?". He never stops or changes anything on his own. A third button, **Always allow**, tells him it is fine
   for good.
 - **Nothing leaves the computer.** No cloud, no account, no telemetry.
 - **One file.** The same program is the installer, the background patrol and the cat.
 - **Made for personal desktops and laptops**, not for servers or company networks.
+
+**Pause until you answer.** For the most serious alerts (furious cat, ransomware, password theft) he freezes
+the program until you say Yes or No, with no time limit. A frozen program cannot do anything, and nothing is
+lost if you answer No. It is the one thing he does before your answer. `pawlice paused` shows what is frozen.
+Switch it off in `pawlice setup custom` on Windows, or with `sudo pawlice install --no-pause` on Linux and macOS.
+See [docs/how-it-works.md](docs/how-it-works.md#pause-until-you-answer).
+
+**A look inside memory (Windows).** A few seconds after a program starts from an unusual folder (Downloads,
+Temp, AppData, Documents, Pictures, Desktop, the Recycle Bin...), or without a valid signature, he looks inside its memory for a second program hidden there. That catches malware
+whose file looks ordinary and which leaves no other trace.
+See [docs/how-it-works.md](docs/how-it-works.md#looking-inside-a-programs-memory-windows).
 
 | System | Status | Details |
 |---|---|---|
@@ -87,7 +98,7 @@ downloaded from this page or built yourself. To undo it, remove the folder from 
 
 ## What he detects
 
-Each detection has a 0-100 score and a [MITRE ATT&CK](https://attack.mitre.org/) technique. About 140 on
+Each detection has a 0-100 score and a [MITRE ATT&CK](https://attack.mitre.org/) technique. About 145 on
 Windows, 70 on Linux, 65 on macOS.
 
 | Family | Windows | Linux | macOS |
@@ -155,7 +166,7 @@ Without the script: `go build .` on the system you are on, or for another one
 Useful while developing:
 
 ```
-pawlice demo 4        show one sample alert (1-4), no install needed
+pawlice demo 4        show one sample alert (1-4 = his moods, 5 = a program put on pause), no install needed
 pawlice debug 60      run the detections in the foreground for 60 s and print alerts
 pawlice render out    draw the cat and sample alerts to PNG files
 ```

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"pawlice/core"
+	"pawlice/fix"
 	"pawlice/rules"
 	"pawlice/sources"
 )
@@ -33,6 +34,7 @@ var Options = []struct {
 	{"--no-ransom", "bait files and mass renames among your documents", func(c *core.Config) { c.Ransom = false }},
 	{"--no-clipboard", "commands copied by websites", func(c *core.Config) { c.Clipboard = false }},
 	{"--no-downloads", "disguised programs in Downloads", func(c *core.Config) { c.Downloads = false }},
+	{"--no-pause", "putting a very dangerous program on pause until you answer", func(c *core.Config) { c.Pause = false }},
 }
 
 // IsRoot reports whether we have administrator power.
@@ -168,6 +170,9 @@ func Install(cfg core.Config) error {
 func Uninstall() error {
 	fmt.Println("Removing " + core.Name + "...")
 	_ = step("Stopping the background patrol", removeService())
+	if n := fix.ReleaseAll(); n > 0 {
+		_ = step(fmt.Sprintf("Letting %d paused program(s) continue", n), nil)
+	}
 	removeAgent()
 	_ = exec.Command("pkill", "-f", core.InstalledExe()+" agent").Run()
 	sources.RemoveBait()
@@ -232,7 +237,7 @@ func Status() {
 		return "off"
 	}
 	c := cfg
-	vals := []bool{c.Commands, c.Startup, c.Settings, c.Secrets, c.Ransom, c.Clipboard, c.Downloads}
+	vals := []bool{c.Commands, c.Startup, c.Settings, c.Secrets, c.Ransom, c.Clipboard, c.Downloads, c.Pause}
 	for i, o := range Options {
 		if runtime.GOOS == "darwin" && o.Flag == "--no-secrets" {
 			continue

@@ -49,7 +49,7 @@ func Catalog(os string, custom []Rule) []Entry {
 var kindWords = map[string]string{
 	KindProc: "programs and commands as they start", KindScript: "PowerShell scripts as they run", KindRunMRU: "what is typed in the Run box (Win+R)",
 	KindClipboard: "text that lands in the clipboard", KindDownload: "new files in the Downloads folder (their name, and the site they came from)", KindWinEvent: "Windows event log records",
-	KindAccess: "programs opening files that hold secrets", KindFiles: "what happens to the documents folders",
+	KindAccess: "programs opening files that hold secrets", KindFiles: "what happens to the documents folders", KindMemory: "the memory of programs that just started from an unusual folder or without a signature",
 }
 
 func pat(s string) string { return strings.TrimPrefix(s, "(?is)") }

@@ -161,6 +161,12 @@ func (a *agent) choice(c int) {
 			a.queue = append([]*rules.Alert{r}, a.queue...)
 		}
 	}
+	if c == ChoiceNo && al != nil && al.Paused && al.Fix != nil && al.Fix.Kind == "demo" {
+		a.queue = append([]*rules.Alert{guard.Result("This was only a demonstration, so nothing was really on pause. In real life it would now continue where it was.", nil)}, a.queue...)
+	} else if c == ChoiceNo && al != nil && al.Paused {
+		// It was put on pause: "No" tells the background service to let it continue.
+		_ = os.WriteFile(filepath.Join(core.RequestsDir(), al.ID+".no"), nil, 0o644)
+	}
 	if c == ChoiceYes && al != nil && al.Fix != nil {
 		f := al.Fix
 		switch {

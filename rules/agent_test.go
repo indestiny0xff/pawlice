@@ -118,3 +118,32 @@ func TestEditAllow(t *testing.T) {
 	}
 	_ = b
 }
+
+func TestShouldPause(t *testing.T) {
+	kill := &Fix{Kind: FixKill, Target: "42"}
+	cases := []struct {
+		what string
+		a    *Alert
+		want bool
+	}{
+		{"furious, program known", &Alert{Score: 93, Fix: kill}, true},
+		{"furious, nothing to stop", &Alert{Score: 93}, false},
+		{"furious, registry remedy", &Alert{Score: 93, Fix: &Fix{Kind: FixRegDelete}}, false},
+		{"angry, ordinary", &Alert{Score: 80, Mitre: "T1059", Fix: kill}, false},
+		{"angry, ransomware", &Alert{Score: 88, Mitre: "T1490", Fix: kill}, true},
+		{"wary, ransomware", &Alert{Score: 60, Mitre: "T1486", Fix: kill}, false},
+		{"angry, browser passwords", &Alert{Score: 82, Mitre: "T1555.003", Fix: kill}, true},
+		{"wary, password theft", &Alert{Score: 68, Mitre: "T1555.004", Fix: kill}, false},
+		{"code running from memory", &Alert{RuleID: "MEM-THREAD", Score: 70, Mitre: "T1055", Fix: kill}, true},
+		{"hidden program and code running", &Alert{RuleID: "MEM-PROGRAM", Score: 88, Mitre: "T1620", Fix: kill}, true},
+		{"hidden program only", &Alert{RuleID: "MEM-PROGRAM", Score: 62, Mitre: "T1620", Fix: kill}, false},
+		{"program with no file (Linux)", &Alert{RuleID: "NIX-MEMFD-EXEC", Score: 82, Mitre: "T1620", Fix: kill}, true},
+		{"another injection rule, angry", &Alert{RuleID: "SYS-INJECT", Score: 75, Mitre: "T1055", Fix: kill}, false},
+		{"nothing", nil, false},
+	}
+	for _, c := range cases {
+		if got := ShouldPause(c.a); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.what, got, c.want)
+		}
+	}
+}

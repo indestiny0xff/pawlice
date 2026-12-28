@@ -68,7 +68,26 @@ func (p *pending) take(id string) *rules.Fix {
 	return f
 }
 
-var reReq = regexp.MustCompile(`^[0-9]+-[0-9]+\.(yes|allow)$`)
+// Hold puts the program behind a very serious alert on pause, when that
+// option is on, and says so in the alert. It stays paused until the user
+// answers: nothing here ever resumes it by itself.
+func Hold(a *rules.Alert, cfg core.Config, logf func(string, ...any)) {
+	if !cfg.Pause || !rules.ShouldPause(a) {
+		return
+	}
+	name, err := fix.Hold(a.ID, a.RuleID, a.Title, a.Fix.Target, a.Fix.Arg)
+	if err != nil {
+		logf("pause target=%q: %v", a.Fix.Target, err)
+		return
+	}
+	logf("paused %s (pid %s) for alert %s", name, a.Fix.Target, a.ID)
+	a.Paused = true
+	a.Fix.Question = "It is on pause. Stop it for good?"
+	// first in the list: the cat's bubble only has room for the first lines
+	a.Also = append([]string{"I put " + name + " on pause: it cannot do anything until you answer."}, a.Also...)
+}
+
+var reReq = regexp.MustCompile(`^[0-9]+-[0-9]+\.(yes|no|allow)$`)
 
 // serve waits for "yes" notes and carries out the matching remedy.
 func (p *pending) serve(stop <-chan struct{}, logf func(string, ...any)) {
@@ -97,18 +116,56 @@ func (p *pending) serve(stop <-chan struct{}, logf func(string, ...any)) {
 					saved, err := rules.AddAllow(core.AllowFile(), *al.Allow)
 					logf("allow rule=%s by=%s %q err=%v", saved.Rule, saved.By, saved.Describe(), err)
 					_ = core.AppendAlert(core.AlertsFile(), Allowed(al, &saved, err))
+					if err == nil {
+						release(id, logf)
+					}
 				}
 				continue
 			}
-			f := p.take(strings.TrimSuffix(name, ".yes"))
+			if id, ok := strings.CutSuffix(name, ".no"); ok {
+				// "No" only matters for something on pause: let it continue.
+				if p.take(id) != nil || fix.IsHeld(id) {
+					release(id, logf)
+				}
+				continue
+			}
+			id := strings.TrimSuffix(name, ".yes")
+			f := p.take(id)
 			if f == nil {
 				continue
 			}
+			held := fix.IsHeld(id)
 			msg, err := fix.Apply(f)
 			logf("fix %s target=%q -> %q err=%v", f.Kind, f.Target, msg, err)
+			if held && err == nil {
+				fix.Forget(id)
+			} else if held {
+				p.put(id, f) // still on pause: the answer can be given again
+				err = fmt.Errorf("%v. It is still on pause", err)
+			}
 			_ = core.AppendAlert(core.AlertsFile(), Result(msg, err))
 		}
 	}
+}
+
+func (p *pending) put(id string, f *rules.Fix) {
+	p.mu.Lock()
+	p.m[id] = f
+	p.mu.Unlock()
+}
+
+// release lets what was on pause for an alert continue, and tells the user.
+func release(id string, logf func(string, ...any)) {
+	name, n, ok := fix.Release(id)
+	if !ok {
+		return
+	}
+	logf("resumed %s for alert %s (%d program(s))", name, id, n)
+	if n == 0 {
+		_ = core.AppendAlert(core.AlertsFile(), Result(name+" was no longer there, so there was nothing to let continue.", nil))
+		return
+	}
+	_ = core.AppendAlert(core.AlertsFile(), Result("I took "+name+" off pause. It continues where it was.", nil))
 }
 
 // Result builds the little follow-up the cat shows after a remedy.

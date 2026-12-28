@@ -99,6 +99,14 @@ through `osascript`). "Always allow" is never the default button. It is simpler 
 Stop a program and everything it started; move a file (for example a new LaunchAgent) to quarantine; take one
 line out of a config file (a copy is kept); empty the clipboard.
 
+**Pause until you answer** (on by default; `--no-pause` at install switches it off): for the most serious alerts the program is frozen until
+you say Yes or No, with no time limit. See [how-it-works.md](how-it-works.md#pause-until-you-answer).
+
+- The program and each program it started get the stop signal (`SIGSTOP`), which a program cannot refuse or catch, parents first; "No" sends `SIGCONT`. Not tried on a real Mac yet.
+- Before freezing or continuing, the program's name is checked against its process number, because the system
+  reuses numbers.
+- `pawlice paused` shows what is frozen.
+
 ## Every detection on macOS
 
 Generated with `pawlice docs list mac md`. Details of one: `pawlice docs <ID>`.
@@ -147,6 +155,7 @@ Generated with `pawlice docs list mac md`. Details of one: `pawlice docs <ID>`.
 | `NIX-LOG-CLEAR` | rule | 85 | T1070.002 | Someone is erasing this computer's activity journals |
 | `NIX-LURE-WORD` | rule | 55 | T1204.004 | A command that fetches things talks about a check or a verification |
 | `NIX-MASQ` | rule | 82 | T1036.005 | A program is pretending to be part of the system |
+| `NIX-MEMFD-EXEC` | rule | 82 | T1620 | A program is running straight from memory, without any file |
 | `NIX-MINER` | rule | 85 | T1496 | A crypto-mining program is running |
 | `NIX-PIPE-IP` | rule | 82 | T1059.004 | A command downloaded a program from a bare number address and ran it |
 | `NIX-PIPE-SH` | rule | 55 | T1059.004 | A command downloaded a script and ran it right away |

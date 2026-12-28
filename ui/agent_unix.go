@@ -89,6 +89,9 @@ func AlertText(al *rules.Alert) string {
 	}
 	if al.Fix != nil {
 		b.WriteString("\n\n" + al.Fix.Question)
+		if al.Paused {
+			b.WriteString("\nYes stops it for good. No lets it continue. It stays on pause until you answer.")
+		}
 	}
 	if al.Allow != nil {
 		b.WriteString("\n\nAlways allow = never warn again about " + al.Allow.Describe())
@@ -140,6 +143,12 @@ func unixSamples() []*rules.Alert {
 			Title:   "Something is destroying your files right now!",
 			Explain: "I keep a few hidden bait files among your documents. One of them was just changed or destroyed, and nothing honest ever touches them. This is how ransomware starts: it rewrites every file it finds.",
 			Advice:  "Turn the computer off NOW (hold the power button) and ask for help before turning it back on.", Evidence: "~/Documents/" + ".pawlice-bait.docx", Fix: demo("Want me to stop it?")},
+		// the optional "pause until you answer": what a frozen program looks like
+		{ID: "1-5", Time: now, RuleID: "DEMO", Level: 4, Score: 94, Mitre: "T1486", Source: "Programs", Paused: true,
+			Title:   "A command is locking up your files one by one!",
+			Explain: "A command is going through your files and scrambling each of them with a secret key. This is what ransomware does before asking for money.",
+			Advice:  "If you did not do this yourself, say Yes. Then ask for help before using this computer again.", Evidence: "/tmp/.x/update --encrypt ~/Documents",
+			Also: []string{"I put update on pause: it cannot do anything until you answer."}, Fix: demo("It is on pause. Stop it for good?")},
 	})
 }
 
@@ -191,6 +200,12 @@ func RunAgent(demo int) {
 		switch showAlert(al, more) {
 		case ChoiceYes:
 			a.yes(al)
+		case ChoiceNo:
+			if al.Paused && al.Fix != nil && al.Fix.Kind == "demo" {
+				a.push(guard.Result("This was only a demonstration, so nothing was really on pause. In real life it would now continue where it was.", nil))
+			} else if al.Paused { // it was put on pause: "No" lets it continue
+				_ = os.WriteFile(filepath.Join(core.RequestsDir(), al.ID+".no"), nil, 0o644)
+			}
 		case ChoiceAllow:
 			a.mu.Lock()
 			local := a.mine[al.ID]

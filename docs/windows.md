@@ -89,6 +89,14 @@ the table below (kind "watch"); `pawlice docs <ID>` prints the exact keys.
 A key that does not exist is different from a key that cannot be read; a place seen for the first time is
 learned silently.
 
+### Inside the memory of new programs
+
+A few seconds after a program starts from an [unusual folder](how-it-works.md#unusual-folders) (Downloads, Temp,
+AppData, Documents, Pictures, Desktop, Public, the Recycle Bin, another computer...), or without a valid signature, the
+service looks inside its memory for a second, hidden program or for code running from memory that is not a
+file (`MEM-PROGRAM`, `MEM-THREAD`). It only reads, and it does not wait for another rule to fire. On by default;
+details and limits in [how-it-works.md](how-it-works.md#looking-inside-a-programs-memory-windows).
+
 ### In your session (the agent)
 
 - The clipboard: a command placed there by a web page (the "fake CAPTCHA" trick) is caught before you paste it.
@@ -115,6 +123,15 @@ All of it optional (Customize) and undone at uninstall:
 Stop a program and everything it started; remove a new registry value or put the old one back; move a file to
 quarantine; switch off a scheduled task or a service; lock an account; empty the clipboard.
 
+**Pause until you answer** (on by default): for the most serious alerts the program is frozen until
+you say Yes or No, with no time limit. See [how-it-works.md](how-it-works.md#pause-until-you-answer).
+
+- Windows freezes every thread of the program (the system call `NtSuspendProcess`), then of each program it started, parents first so that they cannot start anything new.
+  Windows counts pauses, so a program held by two alerts needs both answered.
+- Before freezing or continuing, the program's name is checked against its process number, because the system
+  reuses numbers.
+- `pawlice paused` shows what is frozen.
+
 ## Limits specific to Windows
 
 - The exe is not code-signed yet: SmartScreen warns on first run and Windows Defender may remove it. See
@@ -131,7 +148,11 @@ quarantine; switch off a scheduled task or a service; lock an account; empty the
 
 ```
 pawlice.exe                 setup window
-pawlice.exe demo 4          one sample alert (1-4)
+pawlice.exe demo 4          one sample alert (1-4 = his moods, 5 = a program put on pause)
+pawlice.exe paused          programs frozen until you answer (optional feature)
+pawlice.exe paused stop 1       stop a frozen program for good
+pawlice.exe paused continue 1   let it continue where it was
+pawlice.exe allow list      what he stays quiet about (add, edit, remove: see allow-list.md)
 pawlice.exe debug 60        run the detections in this window for 60 s and print alerts
 pawlice.exe notebook        what he has seen
 pawlice.exe docs list       every detection          (output is printed in the terminal you started it from;
@@ -218,6 +239,8 @@ Generated with `pawlice docs list windows md`. Details of one: `pawlice docs <ID
 | `LSA-PROT` | watch | 75 | T1562.001 | The lock on Windows' password keeper was removed |
 | `LURE-WORD` | rule | 55 | T1204.004 | A command that fetches or hides things talks about a check or a verification |
 | `MASQ-SYS` | rule | 85 | T1036.005 | An impostor is using the name of a Windows system program |
+| `MEM-PROGRAM` | rule | 62 | T1620 | A program is carrying a second, hidden program in its memory |
+| `MEM-THREAD` | rule | 70 | T1055 | A program is running code that was never a file on disk |
 | `MIC-CAM` | rule | 60 | T1123 | A script is trying to use your microphone or camera |
 | `MINER` | rule | 85 | T1496 | Your PC may be mining cryptocurrency for someone else |
 | `NETSH-HELPER` | watch | 75 | T1546.007 | A component was plugged into a Windows network tool |

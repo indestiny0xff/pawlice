@@ -381,3 +381,108 @@ func userOff(name string) (string, error) {
 	}
 	return "I locked the account '" + name + "'. Nobody can sign in with it now.", nil
 }
+
+// ------------------------------------------------------------------- pause
+
+var (
+	ntdll             = windows.NewLazySystemDLL("ntdll.dll")
+	pNtSuspendProcess = ntdll.NewProc("NtSuspendProcess")
+	pNtResumeProcess  = ntdll.NewProc("NtResumeProcess")
+)
+
+const processSuspendResume = 0x0800
+
+func suspendResume(pid uint32, p *windows.LazyProc) bool {
+	h, err := windows.OpenProcess(processSuspendResume, false, pid)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	st, _, _ := p.Call(uintptr(h))
+	return st == 0
+}
+
+// pauseTree freezes a program and everything it started. Nothing is closed
+// or lost: resumeProcs sets it going again exactly where it was.
+func pauseTree(pidText, image string) ([]Frozen, string, error) {
+	p, err := strconv.ParseUint(strings.TrimSpace(pidText), 10, 32)
+	if err != nil || p <= 4 || uint32(p) == uint32(os.Getpid()) {
+		return nil, "", errors.New("I lost track of that program")
+	}
+	root := uint32(p)
+	procs := snapshot()
+	names := map[uint32]string{}
+	kids := map[uint32][]uint32{}
+	for _, pr := range procs {
+		names[pr.pid] = pr.exe
+		kids[pr.ppid] = append(kids[pr.ppid], pr.pid)
+	}
+	name := names[root]
+	if name == "" {
+		return nil, "", errors.New("it had already finished")
+	}
+	if protected[strings.ToLower(name)] {
+		return nil, "", errors.New("that is a part of Windows itself")
+	}
+	// Make sure the number still belongs to the same program.
+	if now := imagePath(root); image == "" || (now != "" && !strings.EqualFold(filepath.Base(image), filepath.Base(now))) {
+		return nil, "", errors.New("it had already finished")
+	}
+	var order []uint32
+	seen := map[uint32]bool{}
+	var walk func(uint32)
+	walk = func(pid uint32) {
+		if seen[pid] || len(order) > 200 {
+			return
+		}
+		seen[pid] = true
+		order = append(order, pid) // parents first, so they cannot start anything new
+		for _, k := range kids[pid] {
+			walk(k)
+		}
+	}
+	walk(root)
+	var out []Frozen
+	self := uint32(os.Getpid())
+	for _, pid := range order {
+		if pid <= 4 || pid == self || protected[strings.ToLower(names[pid])] {
+			continue
+		}
+		if suspendResume(pid, pNtSuspendProcess) {
+			out = append(out, Frozen{PID: int(pid), Name: names[pid]})
+		}
+	}
+	if len(out) == 0 || out[0].PID != int(root) {
+		resumeProcs(out)
+		return nil, "", errors.New("Windows did not let me pause it")
+	}
+	return out, name, nil
+}
+
+func alive(f Frozen) bool {
+	for _, pr := range snapshot() {
+		if int(pr.pid) == f.PID {
+			return strings.EqualFold(pr.exe, f.Name)
+		}
+	}
+	return false
+}
+
+// resumeProcs sets paused programs going again, children first.
+func resumeProcs(list []Frozen) int {
+	names := map[int]string{}
+	for _, pr := range snapshot() {
+		names[int(pr.pid)] = pr.exe
+	}
+	n := 0
+	for i := len(list) - 1; i >= 0; i-- {
+		f := list[i]
+		if !strings.EqualFold(names[f.PID], f.Name) {
+			continue // gone, or the number now belongs to another program
+		}
+		if suspendResume(uint32(f.PID), pNtResumeProcess) {
+			n++
+		}
+	}
+	return n
+}

@@ -20,7 +20,7 @@ const (
 	Name        = "Pawlice"
 	CatName     = "Officer Whiskers"
 	ServiceName = "Pawlice"
-	Version     = "0.6.0"
+	Version     = "0.7.0"
 )
 
 func env(name, def string) string {
@@ -84,6 +84,12 @@ type Config struct {
 	Secrets  bool `json:"secrets"`  // who opens browser passwords, wallets and keys (Linux)
 	Ransom   bool `json:"ransom"`   // bait files and mass renames among the documents
 
+	// Put a very dangerous program on pause until the user answers.
+	Pause bool `json:"pause"`
+	// Windows: look inside the memory of new programs that run from an unusual
+	// folder or carry no signature.
+	MemScan bool `json:"memScan"`
+
 	// Extra Windows logging switched on by setup.
 	ProcAudit     bool `json:"procAudit"`   // "a program started" + its command line
 	ScriptBlock   bool `json:"scriptBlock"` // PowerShell script recording
@@ -102,7 +108,7 @@ type Config struct {
 func DefaultConfig() Config {
 	return Config{RunBox: true, Startup: true, Settings: true, SecurityLog: true, PowerShell: true, Defender: true,
 		Sysmon: true, Clipboard: true, Downloads: true, ProcAudit: true, ScriptBlock: true, InstallSysmon: true,
-		Commands: true, Secrets: true, Ransom: true}
+		Commands: true, Secrets: true, Ransom: true, Pause: true, MemScan: true}
 }
 
 // LoadConfig reads the saved configuration (defaults if there is none).

@@ -74,7 +74,7 @@ var (
 
 	// content judging
 	reCLol     = re(`\b(powershell|pwsh|mshta|wscript|cscript|rundll32|regsvr32|certutil|bitsadmin|conhost|cmd(\.exe)?["']?\s+/[ck])`)
-	reCTemp    = re(`\\users\\public\\|\\windows\\temp\\|\\appdata\\local\\temp\\|\\\$recycle|%temp%|\$env:temp|\\perflogs\\|\\downloads\\`)
+	reCTemp    = re(`\\users\\public\\|\\windows\\temp\\|\\appdata\\local\\temp\\|\\\$recycle|%temp%|\$env:temp|\\perflogs\\|\\downloads\\|` + winOddCmd)
 	reCAppData = re(`\\appdata\\|\\programdata\\|%appdata%|%localappdata%|%programdata%`)
 	reCURL     = re(`https?://|ftp://`)
 	reCScript  = re(`\.(vbs|vbe|js|jse|wsf|bat|cmd|ps1|hta|scr|pif)\b`)

@@ -7,7 +7,7 @@ import (
 )
 
 var (
-	reSvcBad     = re(`powershell|pwsh|cmd(\.exe)?["']?\s+/c|%comspec%|mshta|rundll32|regsvr32|certutil|\\\\127\.0\.0\.1\\|\\admin\$\\|\\users\\public\\|\\temp\\|\\appdata\\|\\perflogs\\|\\\$recycle|\\downloads\\`)
+	reSvcBad     = re(`powershell|pwsh|cmd(\.exe)?["']?\s+/c|%comspec%|mshta|rundll32|regsvr32|certutil|\\\\127\.0\.0\.1\\|\\admin\$\\|\\users\\public\\|\\temp\\|\\appdata\\|\\perflogs\\|\\\$recycle|\\downloads\\|` + winOddCmd)
 	reSvcDriver  = re(`\.sys["']?\s*$`)
 	reSvcDrvOK   = re(`\\(system32|syswow64)\\drivers\\|\\driverstore\\|^\\?systemroot\\|^system32\\|\\program files`)
 	reSvcTrusted = re(`^["']?(\\\?\?\\)?([a-z]:\\(windows|program files( \(x86\))?)\\|\\?systemroot\\|system32\\|%systemroot%|%programfiles)`)
@@ -252,7 +252,7 @@ var EventRules = []Rule{
 		"An unusual program contacted an online service attackers hide behind",
 		"A program running from a temporary or downloads folder contacted a well-known online service (a chat app, a notes or file-sharing site, a crypto network...) without being that service's own app. Password stealers and remote-control malware send what they took, and receive their orders, through services like these, because the traffic looks ordinary.",
 		advPw).
-		field("image", `\\(temp|tmp|downloads)\\|\\users\\public\\|\\programdata\\[^\\]+\.exe$|\\appdata\\(roaming|local|locallow)\\`).
+		field("image", `\\(temp|tmp|downloads)\\|\\users\\public\\|\\programdata\\[^\\]+\.exe$|\\appdata\\(roaming|local|locallow)\\|`+winOddExe).
 		fieldUnless("image", dropOKImage).
 		field("queryname", dropStrong+`|`+dropWeak).
 		dyn(func(e *Event) int {
@@ -294,7 +294,7 @@ var EventRules = []Rule{
 }
 
 // All is every rule, text rules first.
-var All = append(append([]Rule{}, TextRules...), EventRules...)
+var All = append(append(append([]Rule{}, TextRules...), EventRules...), MemRules...)
 
 // Online services that malware uses to receive orders or send out what it
 // stole ("living off trusted sites"); the list follows the lolC2 project

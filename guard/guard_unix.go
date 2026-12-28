@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"pawlice/core"
+	"pawlice/fix"
 	"pawlice/rules"
 	"pawlice/sources"
 )
@@ -77,10 +78,13 @@ func RunService() error {
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	pend := newPending()
+	fix.Prune()
+	cfg := core.LoadConfig()
 	go pend.serve(stop, logf)
 	go func() {
 		defer close(done)
-		Run(stop, core.LoadConfig(), core.StateFile(), func(a *rules.Alert) {
+		Run(stop, cfg, core.StateFile(), func(a *rules.Alert) {
+			Hold(a, cfg, logf)
 			pend.add(a)
 			logf("alert %s score=%d %s | %s", a.RuleID, a.Score, a.Title, a.Evidence)
 			if err := core.AppendAlert(core.AlertsFile(), a); err != nil {
@@ -118,7 +122,7 @@ func RunDebug(seconds int) {
 		signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
 		go func() { <-sig; close(stop) }()
 	}
-	Run(stop, core.DefaultConfig(), filepath.Join(dir, "state.json"), func(a *rules.Alert) {
+	Run(stop, core.DefaultConfig(), filepath.Join(dir, "state.json"), func(a *rules.Alert) { // (a foreground try-out never freezes anything: pausing lives in the service)
 		fmt.Printf("ALERT level=%d score=%d rule=%s mitre=%s src=%q\n  %s\n  saw: %s\n", a.Level, a.Score, a.RuleID, a.Mitre, a.Source, a.Title, a.Evidence)
 		for _, x := range a.Also {
 			fmt.Printf("  also: %s\n", x)

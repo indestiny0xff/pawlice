@@ -17,7 +17,7 @@ import (
 
 func cfgBits(c *core.Config) []*bool {
 	return []*bool{&c.RunBox, &c.Startup, &c.Settings, &c.SecurityLog, &c.PowerShell, &c.Defender, &c.Sysmon,
-		&c.Clipboard, &c.Downloads, &c.ProcAudit, &c.ScriptBlock, &c.InstallSysmon}
+		&c.Clipboard, &c.Downloads, &c.ProcAudit, &c.ScriptBlock, &c.InstallSysmon, &c.Pause, &c.MemScan}
 }
 
 func encodeCfg(c core.Config) string {
@@ -224,6 +224,11 @@ func (s *setupUI) custom(c *Canvas, w *Win) {
 	} else {
 		row(col2, "Install Sysmon (free, from Microsoft)", "Downloads ~5 MB; you accept its licence", &s.cfg.InstallSysmon, true)
 	}
+	y = y0 + 22 + 7*43 + 6
+	c.Text(col1, y, "WHEN IT IS VERY SERIOUS", Font{Size: 10, Bold: true}, colMuted)
+	y += 22
+	w.Check(c, col1, y, cw, "Pause the program until I answer", "Very serious alerts: frozen until Yes or No", &s.cfg.Pause, true)
+	w.Check(c, col2, y, cw, "Look inside new programs' memory", "Unsigned or from Downloads, Temp, AppData", &s.cfg.MemScan, true)
 	c.Rect(40, 500, 640, 1, colBorder)
 	c.Text(40, 512, "Removing "+core.Name+" later puts these Windows settings back.", Font{Size: 10.5}, colMuted)
 	w.Button(c, 40, 540, 110, 42, "Back", false, func() { s.page = "welcome" })
@@ -336,6 +341,8 @@ func (s *setupUI) manage(c *Canvas, w *Win) {
 	}
 	line(s.cfg.Clipboard, "Commands copied by websites", "")
 	line(s.cfg.Downloads, "Risky downloads", "")
+	line(s.cfg.Pause, "Pause very dangerous programs until I answer", "")
+	line(s.cfg.MemScan, "Look inside new programs' memory", "")
 	c.Text(x, y+6, itoa(len(rules.All)+len(rules.Watches))+" detections loaded  -  version "+core.Version, Font{Size: 10.5}, colMuted)
 
 	w.Button(c, x, 484, 196, 40, "Open the notebook", true, func() { spawnSelf("notebook") })

@@ -40,7 +40,7 @@ const nixBrowserPath = `\.mozilla/firefox|\.librewolf|\.zen/|\.config/(google-ch
 const nixBrowserFile = `login data|logins\.json|key[34]\.db|cookies(\.sqlite|\.binarycookies)?\b|web data|local state|formhistory\.sqlite`
 const nixCopyTool = `\b(cp|cat|tar|zip|7z|7za|gzip|base64|curl|wget|scp|sftp|rsync|nc|ncat|sqlite3|strings|xxd|dd|ditto|python3?|perl|ruby|node|php|openssl|find|grep|mv|rclone)\b`
 const nixWalletPath = `\.electrum/wallets|\.bitcoin/wallet|wallet\.dat\b|exodus/exodus\.wallet|\.config/exodus|atomic/local storage|\.ethereum/keystore|\.monero|monero/wallets|ledger live|\.config/(coinomi|wasabi|sparrow|guarda|jaxx)|\.walletwasabi|\.sparrow|nkbihfbeogaeaoehlefnkodbefgpgknn|bfnaelmomeimhlpmgjnjophhpkkoljpa|hnfanknocfeofbddgcijnmhnfnkdnaad|library/application support/(exodus|electrum|atomic|coinomi|binance)`
-const nixTmp = `(/tmp/|/var/tmp/|/dev/shm/|/private/tmp/|/users/shared/)`
+const nixTmp = `(` + nixWritableDirs + `|` + macUserTmp + `|` + nixTrash + `)` // see oddpaths.go
 
 // UnixShared apply to both Linux and Mac.
 var UnixShared = []Rule{
@@ -84,7 +84,7 @@ var UnixShared = []Rule{
 		"A program was downloaded, made runnable and started in one go",
 		"One single command downloads a file, marks it as a program and starts it. That is how malware installs itself; normal software comes from your app store or a package.",
 		advNixStop,
-		`(curl|wget)\b[^\n]{0,400}(&&|;)[^\n]{0,200}chmod\s+(\+x|a\+x|u\+x|[0-7]{3,4})[^\n]{0,200}(&&|;)\s*(sudo\s+)?(nohup\s+)?(\./|/tmp/|/var/tmp/|/dev/shm/|~/|\$home/|open\s)`).
+		`(curl|wget)\b[^\n]{0,400}(&&|;)[^\n]{0,200}chmod\s+(\+x|a\+x|u\+x|[0-7]{3,4})[^\n]{0,200}(&&|;)\s*(sudo\s+)?(nohup\s+)?(\./|`+nixWritableDirs+`|~/|\$home/|open\s)`).
 		unless(trustedInstall),
 
 	// -------------------------------------------------------- remote control
@@ -273,10 +273,19 @@ var UnixShared = []Rule{
 		},
 		DynScore: func(e *Event) int {
 			img := strings.ToLower(e.F("image"))
-			if strings.HasPrefix(img, "/dev/shm/") || strings.Contains(img, "/.") {
+			if strings.HasPrefix(img, "/dev/shm/") || strings.HasPrefix(img, "/run/shm/") || strings.HasPrefix(img, "/dev/mqueue/") || strings.Contains(img, "/.") {
 				return 75 // memory-only folder or hidden file: much more suspicious
 			}
 			return 55
+		}},
+
+	Rule{ID: "NIX-MEMFD-EXEC", Score: 82, Mitre: "T1620", Kinds: []string{KindProc},
+		Title:   "A program is running straight from memory, without any file",
+		Explain: "A program was started from a piece of memory instead of a file on the disk. Malware does this so that there is nothing to find or scan afterwards. Apart from a few container tools, honest programs are started from files.",
+		Advice:  advNixStop, When: "the program's own path is a piece of memory (memfd) or an open file handle, not a file",
+		Custom: func(e *Event) bool {
+			img := strings.ToLower(e.F("image"))
+			return reMemfd.MatchString(img) && !reMemfdOK.MatchString(img)
 		}},
 
 	Rule{ID: "NIX-MASQ", Score: 82, Mitre: "T1036.005", Kinds: []string{KindProc},
@@ -340,7 +349,7 @@ var UnixShared = []Rule{
 		Title:   "A script was run from a disguised file in the temporary folder",
 		Explain: "A scripting language (Python, Node.js, Ruby...) was told to run a file from the temporary folder that is hidden or whose name does not look like a script (.tmp, .dat, .log...). Programs that hide what they are doing drop their real code there under such a name.",
 		Advice:  "If you just ran a script or a program you trust, you're fine. If this follows a download, a 'coding test' or a file someone sent you: say Yes so I stop it, then change your important passwords from another device.",
-		Text:    re(`(^|[/"'\s])` + langRunner + `\s+(-[\w-]+\s+){0,4}["']?(/tmp/|/var/tmp/|/dev/shm/|/private/tmp/|/private/var/tmp/)([^"'\s]{0,200}\.(tmp|dat|log|bin|txt|db|cache|bak)\b|([^"'\s]{0,200}/)?\.[^/"'\s]+(["'\s]|$))`),
+		Text:    re(`(^|[/"'\s])` + langRunner + `\s+(-[\w-]+\s+){0,4}["']?(` + nixWritableDirs + `|` + macUserTmp + `)([^"'\s]{0,200}\.(tmp|dat|log|bin|txt|db|cache|bak)\b|([^"'\s]{0,200}/)?\.[^/"'\s]+(["'\s]|$))`),
 		Unless:  re(`/tmp/(pip-|npm-|yarn-|pytest-|tox-|ansible)`)},
 
 	Rule{ID: "NIX-LANG-TOOLS", Score: 60, Mitre: "T1059", Kinds: []string{KindProc},
@@ -378,10 +387,13 @@ var UnixShared = []Rule{
 }
 
 var (
-	reTmpImage = regexp.MustCompile(`^(/tmp/|/var/tmp/|/dev/shm/|/private/tmp/|/private/var/tmp/|/users/shared/)`)
+	reTmpImage = regexp.MustCompile(`^(` + nixWritableDirs + `|` + nixTrash + `)`)
+	// a program with no file at all: started from a piece of memory
+	reMemfd   = regexp.MustCompile(`^/?memfd:|^/proc/(self|\d+)/fd/\d+`)
+	reMemfdOK = regexp.MustCompile(`memfd:(runc|crun|youki|podman|docker|containerd|buildkit|flatpak|bwrap|systemd|libffi|wayland|pulseaudio|pipewire|gdk|xshmfence|jit)`)
 	// build tools, app images and installers legitimately run things from /tmp
 	reTmpOK = regexp.MustCompile(`^(/private)?/(var/)?tmp/(\.mount_|go-build|go\.|cargo-|rust|pip-|npm-|yarn-|pnpm|_mei|nix-|bazel|vscode|code-|snap|appimage|ansible|tmp[a-z0-9_.]{4,}/|\.x11-unix|\.xim|systemd-private|dpkg|apt|rpm|pkg|brew|homebrew|com\.apple|puppeteer|playwright|electron|[a-z0-9._-]+/(node_modules|target|build|dist|bin/python|venv|\.venv)/)`)
-	reMasq  = regexp.MustCompile(`^(/tmp/|/var/tmp/|/dev/shm/|/private/tmp/|/users/shared/|/(home|users)/[^/]+/\.[^/]+/|/(home|users)/[^/]+/(downloads|desktop|documents)/)([^/]+/)*(\[?k(worker|softirqd|threadd|swapd)\S*|systemd(-\w+)?|sshd|crond?|dbus-daemon|udevd|xorg|gnome-shell|launchd|mdworker(_shared)?|trustd|cfprefsd|loginwindow|windowserver|kernel_task|securityd|syslogd|polkitd|networkmanager|init)$`)
+	reMasq  = regexp.MustCompile(`^(` + nixWritableDirs + `|` + macUserTmp + `|` + nixMounted + `|/(home|users)/[^/]+/\.[^/]+/|` + nixPersonal + `)([^/]+/)*(\[?k(worker|softirqd|threadd|swapd)\S*|systemd(-\w+)?|sshd|crond?|dbus-daemon|udevd|xorg|gnome-shell|launchd|mdworker(_shared)?|trustd|cfprefsd|loginwindow|windowserver|kernel_task|securityd|syslogd|polkitd|networkmanager|init)$`)
 
 	reTrustedDir = regexp.MustCompile(`^/(usr|opt|snap|app|nix|bin|sbin|lib|lib64|var/lib/(flatpak|snapd)|applications|system|library/apple)/|^/(home|users)/[^/]+/(applications/|\.local/share/flatpak/|\.var/app/)`)
 	okBrowser    = regexp.MustCompile(`^(firefox\S*|chrom(e|ium)\S*|brave\S*|msedge\S*|microsoft edge\S*|vivaldi\S*|opera\S*|librewolf\S*|zen\S*|thunderbird\S*|arc\S*|safari\S*|google chrome\S*|web content|webextensions|isolated web co|plugin-container|crashhelper|crashreporter|com\.apple\.webkit\S*|nacl_helper)$`)
@@ -540,7 +552,7 @@ var unixAmplifiers = []amp{
 	{`\b(nohup|setsid|disown)\b`, "kept running in the background"},
 	{`>\s*/dev/null\s+2>&1|&>\s*/dev/null|2>\s*/dev/null\s*&\s*$`, "all its messages hidden"},
 	{`(^|\s)(-k|--insecure|--no-check-certificate)\b`, "connection safety check skipped"},
-	{`(/tmp/|/dev/shm/|/var/tmp/)\.[a-z0-9_-]+`, "hidden file in a temporary folder"},
+	{`(` + nixWritableDirs + `)\.[a-z0-9_-]+`, "hidden file in a temporary folder"},
 }
 
 func cloneRules(groups ...[]Rule) []Rule {
@@ -584,7 +596,7 @@ func UnixTextFor(os string) []Rule {
 
 var (
 	reUTool    = re(`\b(curl|wget|nc|ncat|socat|base64|osascript|python3?\s+-c|perl\s+-e|ruby\s+-e|(ba|z)?sh\s+-c|eval|nohup|openssl\s+s_client)\b|/dev/tcp/`)
-	reUTemp    = re(`(^|[\s"'=:])(/tmp/|/var/tmp/|/dev/shm/|/private/tmp/|/users/shared/)`)
+	reUTemp    = re(`(^|[\s"'=:])` + nixTmp)
 	reUHidden  = re(`/(home|users)/[^/\s]+/\.[a-z0-9_-]+/\S|~/\.[a-z0-9_-]+/\S|\$home/\.[a-z0-9_-]+/\S|/(downloads|desktop)/\S`)
 	reUHidOK   = re(`/\.(local|config|cargo|nvm|npm|rbenv|pyenv|sdkman|bun|deno|volta|nix-profile|rustup|oh-my-zsh|zsh|bash_it|fzf|asdf|linuxbrew|dotnet|go|krew|kube|docker|var|vscode\S*|jetbrains|gem|rvm|conda|miniconda\d?|anaconda\d?|poetry|pipx|yarn|pnpm|profile|bashrc|bash_aliases|zshrc|fzf\.\w+|orbstack|iterm2\S*|ghcup|cabal|opam|foundry|atuin|zinit|zplug|antigen|p10k\.zsh|dircolors)(/|\s|$|"|')`)
 	reUScript  = re(`\.(sh|py|pl|rb|js|php|command|scpt)\b`)
