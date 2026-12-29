@@ -43,10 +43,11 @@ Linux and macOS keep no such logs on a home computer, so there it watches progra
 
 Double-click `pawlice.exe`.
 
-- **Quick install** turns everything on.
+- **Quick install** turns everything on, at the beginner level (he pops up only for the most serious alerts).
 - **Customize** lets you choose what he watches (Run box, start-up programs, Windows safety settings, security
   logs, PowerShell, Defender, Sysmon, clipboard, downloads) and which extra Windows recording to switch on
-  (process creation with command line, PowerShell script blocks, Sysmon).
+  (process creation with command line, PowerShell script blocks, Sysmon), and the level (beginner, intermediate,
+  expert).
 
 Windows asks for administrator permission once. Uninstall from *Settings > Apps*, or from the cat icon next to
 the clock; the Windows settings changed by setup are put back.
@@ -115,6 +116,38 @@ Windows, 70 on Linux, 65 on macOS.
 
 Score to mood: below 30 only goes in the notebook, 30-49 calm, 50-69 suspicious, 70-89 angry, 90+ furious.
 
+## Three levels: beginner, intermediate, expert
+
+How often he pops up is your choice. The rules, the notebook and the pausing of very dangerous programs are
+the same at every level; a level only decides what interrupts you.
+
+| Level | He pops up for | Good for |
+|---|---|---|
+| **Beginner** (default) | what he puts on pause (password stealers, ransomware, fake CAPTCHA commands...) and anything scoring 90 or more | someone who wants protection without questions about scheduled tasks or start-up entries |
+| **Intermediate** | the above, plus every alert scoring 70 or more | someone who wants to hear about serious things even when nothing is frozen |
+| **Expert** | everything from 30 up | someone who wants to see it all |
+
+Choose it on the *Customize* page (Windows) or with `--beginner`, `--intermediate`, `--expert` at install
+(Linux, macOS). Change it later with `pawlice mode expert`. An installation made before levels existed stays
+on expert.
+
+## How it does against real password stealers
+
+A paper benchmark: the behaviour described in 25 public reports on recent password stealers was replayed
+through the rule engine. No malware was run, so read it as an indication, not a guarantee.
+
+| Outcome | Reports | Which |
+|---|---|---|
+| **Frozen** until you answer | 9 | Vidar 2.0, EKZ, AuraStealer, VodkaStealer, STX RAT, Katz, Evelyn, Banshee (macOS), AMOS (macOS) |
+| **Cat shows**, nothing frozen | 6 | Warden, REVSTEALER, Amatera, Gremlin, W1K, RedLine |
+| **Essentially unseen** | 6 | CASTLESTEALER, LTX, Raccoon v2, WA Extractor, Lumma, Stealc |
+| Could not be judged | 4 | Snake, RisePro, Rhadamanthys, AppleProcessHub |
+
+What he catches well: fake CAPTCHA commands, script chains, and a stealer going through the browser (remote
+control, a hidden browser, code pushed into it, a copy of itself in the browser's folder). What he misses
+today: a stealer that simply reads the browser's files on Windows, and a program you ran yourself that does
+everything inside itself. Details, method and limits: [docs/benchmark.md](docs/benchmark.md).
+
 ## Understand a rule, write your own
 
 Every copy of Pawlice can explain itself:
@@ -143,6 +176,7 @@ start-up entry), tells you exactly what he will stay quiet about, and keeps watc
 pawlice allow list                                   what is allowed
 pawlice allow add NIX-TMP-EXEC --program mytool      add an exception by hand (lasts 5 years)
 pawlice allow add NIX-TMP-EXEC --program mytool +30d same, for 30 days (+5y +6M +2w +30d +12h +45m +90s +forever)
+pawlice allow add TASK --pattern "Backup-\d+"        anything that fits a pattern (regular expression), for that rule
 pawlice allow edit 2 --parent explorer +1y           change one in place (it keeps its number)
 pawlice allow remove 2                               take one back
 pawlice rules off NIX-HISTORY                        switch a whole rule off (on again: rules on)

@@ -192,7 +192,7 @@ var EventRules = []Rule{
 		"A program from an unusual folder forced its code to run inside another program. Malware does this to hide inside something trusted.",
 		advScan).
 		field("sourceimage", `.`).
-		fieldUnless("sourceimage", `^[a-z]:\\(windows|program files( \(x86\))?)\\`).
+		fieldUnless("sourceimage", `^[a-z]:\\(windows|program files( \(x86\))?)\\|^[a-z]:\\programdata\\microsoft\\windows defender\\|`+browserHome+`|`+operaHome).
 		fieldUnless("targetimage", `\\lsass\.exe$`).
 		show("{sourceimage} -> {targetimage}").fix("kill-source"),
 
@@ -294,7 +294,7 @@ var EventRules = []Rule{
 }
 
 // All is every rule, text rules first.
-var All = append(append(append([]Rule{}, TextRules...), EventRules...), MemRules...)
+var All = append(append(append(append([]Rule{}, TextRules...), EventRules...), MemRules...), BrowserGuardRules...)
 
 // Online services that malware uses to receive orders or send out what it
 // stole ("living off trusted sites"); the list follows the lolC2 project

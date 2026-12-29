@@ -17,7 +17,7 @@ import (
 
 func cfgBits(c *core.Config) []*bool {
 	return []*bool{&c.RunBox, &c.Startup, &c.Settings, &c.SecurityLog, &c.PowerShell, &c.Defender, &c.Sysmon,
-		&c.Clipboard, &c.Downloads, &c.ProcAudit, &c.ScriptBlock, &c.InstallSysmon, &c.Pause, &c.MemScan}
+		&c.Clipboard, &c.Downloads, &c.ProcAudit, &c.ScriptBlock, &c.InstallSysmon, &c.SysmonUpdate, &c.Pause, &c.MemScan}
 }
 
 func encodeCfg(c core.Config) string {
@@ -29,17 +29,23 @@ func encodeCfg(c core.Config) string {
 			sb.WriteByte('0')
 		}
 	}
+	sb.WriteByte(rules.NormMode(c.Mode)[0]) // b, i or e
 	return sb.String()
 }
 
 func decodeCfg(s string) core.Config {
 	c := core.DefaultConfig()
 	bits := cfgBits(&c)
-	if len(s) != len(bits) {
+	if len(s) != len(bits)+1 {
 		return c
 	}
 	for i, b := range bits {
 		*b = s[i] == '1'
+	}
+	for _, m := range rules.Modes {
+		if m[0] == s[len(bits)] {
+			c.Mode = m
+		}
 	}
 	return c
 }
@@ -162,11 +168,11 @@ func (s *setupUI) draw(c *Canvas, w *Win) {
 	case "confirm":
 		s.confirm(c, w)
 	case "removed":
-		DrawCat(c, 260, 70, 1, 1, 0)
-		c.TextC(360, 320, "Officer Whiskers went home", Font{Size: 24, Bold: true}, colInk)
-		c.TextC(360, 362, core.Name+" was removed and Windows' settings were put back.", Font{Size: 13.5}, colText)
-		s.stepList(c, 170, 400)
-		w.Button(c, 285, 530, 150, 42, "Close", true, w.Close)
+		DrawCat(c, 290, 14, 0.7, 1, 0)
+		c.TextC(360, 212, core.CatName+" went home", Font{Size: 24, Bold: true}, colInk)
+		c.TextC(360, 252, core.Name+" was removed and Windows' settings were put back.", Font{Size: 13.5}, colText)
+		s.stepList(c, 170, 300)
+		w.Button(c, 285, 540, 150, 42, "Close", true, w.Close)
 	}
 }
 
@@ -195,6 +201,34 @@ func (s *setupUI) welcome(c *Canvas, w *Win) {
 func (s *setupUI) custom(c *Canvas, w *Win) {
 	c.Text(40, 26, "Choose what the cat watches", Font{Size: 22, Bold: true}, colInk)
 	c.Text(40, 58, "Everything is on by default. Untick what you don't want.", Font{Size: 12.5}, colMuted)
+	// how much he tells: three levels
+	c.Text(404, 14, "HOW MUCH SHOULD HE TELL YOU?", Font{Size: 10, Bold: true}, colMuted)
+	names := []string{"Beginner", "Intermediate", "Expert"}
+	px := 404.0
+	for i, m := range rules.Modes {
+		m := m
+		wd := []float64{84.0, 104.0, 76.0}[i]
+		on := rules.NormMode(s.cfg.Mode) == m
+		over := w.Hot(c, px, 30, wd, 26, func() { s.cfg.Mode = m })
+		fill, ink := color.Color(colPaper), color.Color(colInk)
+		switch {
+		case on:
+			fill, ink = rgb(0x3A86FF), colWhite
+		case over:
+			fill = rgb(0xF1EEE6)
+		}
+		if !on {
+			c.Fill(RRect(px-1.5, 28.5, wd+3, 29, 14.5), colOutline)
+		}
+		c.Fill(RRect(px, 30, wd, 26, 13), fill)
+		c.TextC(px+wd/2, 34, names[i], Font{Size: 11.5, Bold: true}, ink)
+		px += wd + 8
+	}
+	c.Text(404, 62, map[string]string{
+		rules.ModeBeginner:     "Only the most serious: what he pauses, the furious cat",
+		rules.ModeIntermediate: "Serious alerts and up",
+		rules.ModeExpert:       "Everything his rules recognise",
+	}[rules.NormMode(s.cfg.Mode)], Font{Size: 10.5}, colMuted)
 	col1, col2, y0, cw := 40.0, 372.0, 92.0, 310.0
 	c.Text(col1, y0, "ON THE LOOKOUT FOR", Font{Size: 10, Bold: true}, colMuted)
 	y := y0 + 22
@@ -219,8 +253,7 @@ func (s *setupUI) custom(c *Canvas, w *Win) {
 	row(col2, "Note every program that starts", "Built into Windows, just switched off", &s.cfg.ProcAudit, true)
 	row(col2, "Note PowerShell scripts", "Built into Windows, just switched off", &s.cfg.ScriptBlock, true)
 	if s.sysmon {
-		yes := true
-		row(col2, "Sysmon is already installed", "I will use it as it is", &yes, false)
+		row(col2, "Give Sysmon my settings", "It is already installed; mine replace its own", &s.cfg.SysmonUpdate, true)
 	} else {
 		row(col2, "Install Sysmon (free, from Microsoft)", "Downloads ~5 MB; you accept its licence", &s.cfg.InstallSysmon, true)
 	}
@@ -343,6 +376,9 @@ func (s *setupUI) manage(c *Canvas, w *Win) {
 	line(s.cfg.Downloads, "Risky downloads", "")
 	line(s.cfg.Pause, "Pause very dangerous programs until I answer", "")
 	line(s.cfg.MemScan, "Look inside new programs' memory", "")
+	line(true, "Level: "+rules.NormMode(s.cfg.Mode), map[string]string{
+		rules.ModeBeginner: "only the most serious alerts", rules.ModeIntermediate: "serious alerts and up", rules.ModeExpert: "every alert",
+	}[rules.NormMode(s.cfg.Mode)])
 	c.Text(x, y+6, itoa(len(rules.All)+len(rules.Watches))+" detections loaded  -  version "+core.Version, Font{Size: 10.5}, colMuted)
 
 	w.Button(c, x, 484, 196, 40, "Open the notebook", true, func() { spawnSelf("notebook") })

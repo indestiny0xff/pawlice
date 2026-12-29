@@ -56,6 +56,12 @@ func fixFor(r *Rule, e *Event, level int) *Fix {
 	up, upPid := "", ""
 	if r.Fix == "" {
 		up, upPid = launcherOf(e)
+		// A browser put under remote control: the one to pause and stop is
+		// the program that started it that way (the browser it started goes
+		// with it), when that program runs from an unusual folder.
+		if up == "" && browserDriven[r.ID] {
+			up, upPid = browserStarter(e)
+		}
 	}
 	if !pidOK(pid) {
 		return nil

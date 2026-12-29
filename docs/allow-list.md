@@ -52,11 +52,33 @@ pawlice allow recent                     the latest warnings that can be allowed
 pawlice allow add <warning number>       allow what that warning was about (same as the button)
 pawlice allow add <RULE> --program <path or name> [--parent <name>]
 pawlice allow add <RULE> --command "<exact command>"
+pawlice allow add <RULE> --pattern "<regular expression>" [--program <path or name>]
 pawlice allow add <RULE> --file <name>
 pawlice allow add DL-SOURCE --site <site name>
 pawlice allow edit <number> ...          change one in place, see below
 pawlice allow remove <number>            take one back          (pawlice allow remove all: every one)
 ```
+
+### Allowing by pattern
+
+When the thing to allow changes a little each time (a number, a date, a random folder name), an exact command
+is useless. A pattern, written as a regular expression, covers the family:
+
+```
+pawlice allow add TASK --pattern "Backup-\d+ \| C:\\Tools\\backup\.exe"
+pawlice allow add NIX-TMP-EXEC --pattern "^/tmp/build-\d+/tool( --\w+)*$" +1y
+pawlice allow add SCRIPT-TEMP --pattern "\\Temp\\job-\d{8}\.vbs" --program wscript.exe
+pawlice allow edit 4 --pattern "^/tmp/build-\d+/tool"
+```
+
+- A pattern still belongs to **one rule**. With `--program` (and `--parent`), the program must fit as well.
+- It is compared with the command line, the entry or the path that the alert shows as "saw:" (the whole text,
+  even when very long). It fits **anywhere** in that text: write `^` and `$` to pin the start and the end.
+- The syntax is Go's (RE2): no look-ahead or look-behind. On Windows capitals do not matter.
+- A pattern that fits anything (`.*`, an empty one) is refused: switch the rule off instead, so that it is
+  visible for what it is.
+- Keep it narrow. A pattern such as `powershell` for a PowerShell rule silences that rule for good, and
+  malware would be covered too. The "Always allow" button never creates patterns.
 
 ### Changing an exception
 

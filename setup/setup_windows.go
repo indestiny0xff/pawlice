@@ -197,6 +197,18 @@ func Install(cfg core.Config, report Progress) error {
 
 	// 3. Sysmon
 	switch {
+	case SysmonInstalled() && (cfg.SysmonUpdate || cfg.Did.Sysmon):
+		// Already there (put by an earlier setup of mine, or by someone else):
+		// give it my settings, so that every rule has the records it needs.
+		set(3, Running, "already installed: giving it my settings...")
+		if err := updateSysmonConfig(); err != nil {
+			set(3, Warn, "already installed; it kept its own settings ("+err.Error()+")")
+		} else {
+			if !cfg.Did.Sysmon {
+				cfg.Did.SysmonConfig = true
+			}
+			set(3, OK, "already installed; it now uses my settings")
+		}
 	case SysmonInstalled():
 		set(3, OK, "already installed, I'll use it as it is")
 	case !cfg.InstallSysmon:
@@ -439,6 +451,62 @@ func installSysmon() error {
 	return nil
 }
 
+// existingSysmon finds the Sysmon program already installed on this PC.
+func existingSysmon() string {
+	for _, n := range []string{"Sysmon64", "Sysmon", "Sysmon64a"} {
+		k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\`+n, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		v, _, err := k.GetStringValue("ImagePath")
+		k.Close()
+		if err != nil {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if strings.HasPrefix(v, `"`) {
+			if i := strings.Index(v[1:], `"`); i >= 0 {
+				v = v[1 : i+1]
+			}
+		} else if i := strings.Index(strings.ToLower(v), ".exe"); i >= 0 {
+			v = v[:i+4]
+		}
+		v = strings.TrimPrefix(v, `\??\`)
+		if !filepath.IsAbs(v) {
+			v = filepath.Join(os.Getenv("SystemRoot"), v)
+		}
+		if _, err := os.Stat(v); err == nil {
+			return v
+		}
+	}
+	return ""
+}
+
+// updateSysmonConfig gives an already installed Sysmon Pawlice's settings.
+// Its former settings are replaced; Sysmon keeps running throughout.
+func updateSysmonConfig() error {
+	exe := existingSysmon()
+	if exe == "" {
+		return errors.New("I could not find where Sysmon is installed")
+	}
+	if err := verifySignature(exe); err != nil {
+		return errors.New("the installed Sysmon is not properly signed, so I did not touch it")
+	}
+	dir := sysmonDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	conf := filepath.Join(dir, "pawlice-sysmon.xml")
+	if err := os.WriteFile(conf, sysmonConfig, 0o644); err != nil {
+		return err
+	}
+	if out, err := run(exe, "-c", conf); err != nil {
+		lines := strings.Split(out, "\n")
+		return fmt.Errorf("Sysmon said: %s", strings.TrimSpace(lines[len(lines)-1]))
+	}
+	return nil
+}
+
 // verifySignature checks that a file carries a valid Authenticode signature.
 func verifySignature(path string) error {
 	p, err := windows.UTF16PtrFromString(path)
@@ -574,7 +642,11 @@ func Uninstall(report Progress) error {
 			set(2, OK, "removed")
 		}
 	} else {
-		set(2, Skipped, "it was not mine, I left it alone")
+		if cfg.Did.SysmonConfig {
+			set(2, Skipped, "it was there before me: I left it running, with the settings I gave it")
+		} else {
+			set(2, Skipped, "it was not mine, I left it alone")
+		}
 	}
 
 	set(3, Running, "")

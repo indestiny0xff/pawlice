@@ -130,13 +130,16 @@ func main() {
 	case "paused":
 		attachConsole()
 		done(cli.Paused(os.Args[2:]))
+	case "mode":
+		attachConsole()
+		done(cli.Mode(os.Args[2:]))
 	case "version":
 		attachConsole()
 		fmt.Println(core.Name, core.Version)
 		done(0)
 	default:
 		attachConsole()
-		fmt.Println("usage: pawlice [setup | notebook | demo [1-5] | debug [seconds] | docs | rules | allow | paused | try <command> | uninstall | version]")
+		fmt.Println("usage: pawlice [setup | notebook | demo [1-5] | debug [seconds] | docs | rules | allow | paused | mode [beginner|intermediate|expert] | try <command> | uninstall | version]")
 		done(1)
 	}
 }

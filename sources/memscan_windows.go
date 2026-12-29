@@ -298,9 +298,12 @@ func (m *MemScanner) Note(ev *rules.Event) {
 	m.waiting++
 	m.mu.Unlock()
 
+	// a browser started by a program from an unusual folder: looked at even
+	// though the browser itself is signed and properly installed
+	odd := rules.BrowserFromOddStarter(image, ev.F("parent"))
 	go func() {
 		defer func() { m.mu.Lock(); m.waiting--; m.mu.Unlock() }()
-		if !m.Wanted(image) {
+		if !odd && !m.Wanted(image) {
 			return
 		}
 		told := ""

@@ -20,7 +20,7 @@ const (
 	Name        = "Pawlice"
 	CatName     = "Officer Whiskers"
 	ServiceName = "Pawlice"
-	Version     = "0.9.0"
+	Version     = "1.0.0"
 )
 
 func env(name, def string) string {
@@ -84,6 +84,11 @@ type Config struct {
 	Secrets  bool `json:"secrets"`  // who opens browser passwords, wallets and keys (Linux)
 	Ransom   bool `json:"ransom"`   // bait files and mass renames among the documents
 
+	// How much the cat tells: "beginner" (only what is frozen or as serious
+	// as it gets), "intermediate" (serious alerts and up) or "expert"
+	// (everything). See rules.Shown.
+	Mode string `json:"mode"`
+
 	// Put a very dangerous program on pause until the user answers.
 	Pause bool `json:"pause"`
 	// Windows: look inside the memory of new programs that run from an unusual
@@ -94,6 +99,9 @@ type Config struct {
 	ProcAudit     bool `json:"procAudit"`   // "a program started" + its command line
 	ScriptBlock   bool `json:"scriptBlock"` // PowerShell script recording
 	InstallSysmon bool `json:"installSysmon"`
+	// When Sysmon is already on the PC: give it Pawlice's settings, so that
+	// every Sysmon rule has the records it needs. Its former settings are replaced.
+	SysmonUpdate bool `json:"sysmonUpdate"`
 
 	// What setup actually changed, so that uninstall can put it back.
 	Did struct {
@@ -101,21 +109,25 @@ type Config struct {
 		CmdLine     bool `json:"cmdLine"`
 		ScriptBlock bool `json:"scriptBlock"`
 		Sysmon      bool `json:"sysmon"`
+		// Sysmon was already there and was given Pawlice's settings
+		SysmonConfig bool `json:"sysmonConfig"`
 	} `json:"did"`
 }
 
 // DefaultConfig is the one-click install: everything on.
 func DefaultConfig() Config {
 	return Config{RunBox: true, Startup: true, Settings: true, SecurityLog: true, PowerShell: true, Defender: true,
-		Sysmon: true, Clipboard: true, Downloads: true, ProcAudit: true, ScriptBlock: true, InstallSysmon: true,
-		Commands: true, Secrets: true, Ransom: true, Pause: true, MemScan: true}
+		Sysmon: true, Clipboard: true, Downloads: true, ProcAudit: true, ScriptBlock: true, InstallSysmon: true, SysmonUpdate: true,
+		Commands: true, Secrets: true, Ransom: true, Pause: true, MemScan: true, Mode: rules.ModeBeginner}
 }
 
 // LoadConfig reads the saved configuration (defaults if there is none).
 func LoadConfig() Config {
 	c := DefaultConfig()
 	if b, err := os.ReadFile(ConfigFile()); err == nil {
+		c.Mode = "" // a configuration saved before levels existed keeps showing everything
 		_ = json.Unmarshal(b, &c)
+		c.Mode = rules.NormMode(c.Mode)
 	}
 	return c
 }

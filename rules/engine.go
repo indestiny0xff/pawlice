@@ -28,7 +28,9 @@ type Engine struct {
 	hits    map[string][]time.Time
 	recon   map[string]time.Time
 	seq     int
-	Now     func() time.Time
+	// when a command last force-closed a browser
+	browserKill time.Time
+	Now         func() time.Time
 }
 
 // NewEngine returns a ready engine with the Windows rules.
@@ -226,6 +228,9 @@ func (e *Engine) Evaluate(ev *Event) *Alert {
 	defer e.mu.Unlock()
 	now := e.Now()
 
+	if (ev.Kind == KindProc || ev.Kind == KindScript || ev.Kind == KindRunMRU) && reBrowserKill.MatchString(text) {
+		e.browserKill = now
+	}
 	var hits []hit
 	all := e.rules
 	for i := range all {
@@ -284,6 +289,14 @@ func (e *Engine) Evaluate(ev *Event) *Alert {
 	}
 	if ev.Kind == KindRunMRU && !strings.HasPrefix(top.r.ID, "CF-") {
 		score += 8
+	}
+	// Close the browser, then start it again under remote control: together
+	// that is a stealer unlocking the files and taking the logins.
+	if browserDriven[top.r.ID] && !e.browserKill.IsZero() && now.Sub(e.browserKill) < browserKillWindow {
+		if score < 92 {
+			score = 92
+		}
+		also = append([]string{"A command had just force-closed your browser"}, also...)
 	}
 	if score > 100 {
 		score = 100

@@ -25,6 +25,10 @@ An exception always belongs to ONE rule and is as narrow as possible. Everything
   pawlice allow add <RULE> --program <path or name> [--parent <name>]
                                              this program for this rule (only when started by <name>, if given)
   pawlice allow add <RULE> --command "<exact command>"
+  pawlice allow add <RULE> --pattern "<regular expression>" [--program <path or name>]
+                                             any command, entry or path that fits the pattern, for this rule only
+                                             (example: --pattern "^schtasks /create /tn \"Backup-\d+\" ")
+                                             It fits anywhere in the text: use ^ and $ to pin the start and the end.
   pawlice allow add <RULE> --file <name>     a downloaded file with this name
   pawlice allow add DL-SOURCE --site <name>  downloads from this site (example: tools.pages.dev)
         End any "add" with how long it should last, any number you like:
@@ -32,7 +36,7 @@ An exception always belongs to ONE rule and is as narrow as possible. Everything
         (capital M = months, small m = minutes). Without it: ` + rules.DefaultSpan + `. Adding the same thing again changes its duration.
         The "Always allow" button in the cat's window has no end date.
   pawlice allow edit <number> [--program <path or name>] [--parent <name>] [--command "<exact command>"]
-                             [--file <name>] [--site <name>] [--rule <RULE>] [+duration]
+                             [--pattern "<regular expression>"] [--file <name>] [--site <name>] [--rule <RULE>] [+duration]
                                              change an exception in place: it keeps its number.
                                              Only what you name changes. --parent "" removes the "started by" part.
   pawlice allow remove <number>              take one exception back        (remove all: every one of them)
@@ -167,12 +171,18 @@ func allowAdd(args []string) int {
 				ex.Parent = v
 			case "--command":
 				ex.By, ex.Text = rules.ByCommand, rules.NormText(v)
+			case "--pattern", "--regex":
+				if err := rules.CheckPattern(v); err != nil {
+					fmt.Printf("Not added: %v.\n", err)
+					return 1
+				}
+				ex.By, ex.Text = rules.ByPattern, strings.TrimSpace(v)
 			case "--file":
 				ex.By, ex.Text = rules.ByFile, rules.NormText(v)
 			case "--site":
 				ex.Rule, ex.By, ex.Text = rules.DownloadSourceID, rules.BySite, "site:"+strings.ToLower(strings.TrimSpace(v))
 			default:
-				fmt.Println("I don't know the option " + args[i-1] + ". Use --program, --parent, --command, --file or --site.")
+				fmt.Println("I don't know the option " + args[i-1] + ". Use --program, --parent, --command, --pattern, --file or --site.")
 				return 1
 			}
 		}
@@ -204,6 +214,7 @@ func allowEdit(args []string) int {
   pawlice allow edit 3 --parent explorer         only when started by this program
   pawlice allow edit 3 --program C:\Tools\mytool.exe
   pawlice allow edit 3 --command "<exact command>"
+  pawlice allow edit 3 --pattern "<regular expression>"
 Numbers: pawlice allow list`)
 		return 1
 	}
@@ -223,9 +234,9 @@ Numbers: pawlice allow list`)
 			continue
 		}
 		switch a {
-		case "--program", "--parent", "--command", "--file", "--site", "--rule":
+		case "--program", "--parent", "--command", "--pattern", "--regex", "--file", "--site", "--rule":
 		default:
-			fmt.Println("I don't know the option " + a + ". Use --program, --parent, --command, --file, --site, --rule or a duration such as +30d.")
+			fmt.Println("I don't know the option " + a + ". Use --program, --parent, --command, --pattern, --file, --site, --rule or a duration such as +30d.")
 			return 1
 		}
 		if i+1 >= len(args) {
@@ -260,6 +271,11 @@ Numbers: pawlice allow list`)
 				}
 				a.Rule = id
 				continue // what it covers stays the same
+			case "--pattern", "--regex":
+				if err := rules.CheckPattern(s.val); err != nil {
+					return err
+				}
+				a.By, a.Text = rules.ByPattern, s.val
 			case "--program":
 				a.Program = s.val
 				if a.Text == "" {

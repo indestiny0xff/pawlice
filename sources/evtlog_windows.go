@@ -248,6 +248,13 @@ func parse(c Channel, text string) *rules.Event {
 	asProc := func(image, cmd, parent string) {
 		e.Kind = rules.KindProc
 		f["image"], f["cmdline"], f["parent"] = image, cmd, parent
+		// a program started from a browser's own folder: is it really signed?
+		if rules.InBrowserHome(image) {
+			f["signed"] = "yes"
+			if !signedCached(image) {
+				f["signed"] = "no"
+			}
+		}
 		// who started the program that started this one, and so on upwards
 		pid, _ := strconv.Atoi(f["pid"])
 		ppid := winPid(f["parentpid"])

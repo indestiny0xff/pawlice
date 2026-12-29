@@ -230,6 +230,7 @@ func Status() {
 		fmt.Println("Background patrol: NOT running   (try: sudo pawlice install)")
 	}
 	cfg := core.LoadConfig()
+	fmt.Printf("Level: %s (he shows %s)\n", rules.NormMode(cfg.Mode), rules.ModeWords(cfg.Mode))
 	onoff := func(b bool) string {
 		if b {
 			return "on "

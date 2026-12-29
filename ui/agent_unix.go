@@ -47,8 +47,8 @@ func (a *agent) push(al *rules.Alert) {
 		// and pasting commands from a manual is everyday work: say it, don't raise the alarm
 		a.pasted.Mark(al, time.Now(), false)
 	}
-	if al.Level < rules.LevelCurious {
-		return
+	if al.Level < rules.LevelCurious || (!a.demo && !rules.Shown(currentMode(), al)) {
+		return // written in the notebook only
 	}
 	a.mu.Lock()
 	a.queue = append(a.queue, al)

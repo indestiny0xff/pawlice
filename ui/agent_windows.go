@@ -127,8 +127,8 @@ func (a *agent) push(al *rules.Alert) {
 	if !a.mine[al.ID] {
 		a.pasted.Mark(al, time.Now(), true) // copied from a web page a moment ago, now running?
 	}
-	if al.Level < rules.LevelCurious {
-		return
+	if al.Level < rules.LevelCurious || (!a.demo && !rules.Shown(currentMode(), al)) {
+		return // written in the notebook only
 	}
 	if time.Now().Before(a.paused) && al.Level < rules.LevelFurious {
 		return

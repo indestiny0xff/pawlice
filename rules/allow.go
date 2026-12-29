@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -101,13 +103,61 @@ const (
 	ByFile    = "file"    // a file with this name
 	BySame    = "same"    // the exact same thing happening again
 	BySite    = "site"    // downloads from this site
+	ByPattern = "pattern" // a command, entry or path that fits a pattern (regular expression)
 )
+
+// CheckPattern says whether a pattern can be used as an exception.
+func CheckPattern(p string) error {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return fmt.Errorf("the pattern is empty")
+	}
+	if len(p) > 500 {
+		return fmt.Errorf("the pattern is too long (500 characters at most)")
+	}
+	x, err := regexp.Compile(p)
+	if err != nil {
+		return fmt.Errorf("this is not a pattern I can read: %v", err)
+	}
+	if x.MatchString("") || x.MatchString("x") {
+		return fmt.Errorf("this pattern fits anything at all; to silence a whole rule use: pawlice rules off <RULE>")
+	}
+	return nil
+}
+
+var (
+	patMu    sync.Mutex
+	patCache = map[string]*regexp.Regexp{}
+)
+
+// pattern compiles (once) the pattern of an exception; nil when it is bad.
+func (e *Engine) pattern(p string) *regexp.Regexp {
+	key := p
+	if e.os == "windows" {
+		key = "(?i)" + p // Windows does not tell capitals from small letters
+	}
+	patMu.Lock()
+	defer patMu.Unlock()
+	if x, ok := patCache[key]; ok {
+		return x
+	}
+	if len(patCache) > 500 {
+		patCache = map[string]*regexp.Regexp{}
+	}
+	var x *regexp.Regexp
+	if CheckPattern(p) == nil {
+		x, _ = regexp.Compile(key)
+	}
+	patCache[key] = x
+	return x
+}
 
 // identity is everything stable we know about what an alert is about. An
 // exception matches when each part it mentions is equal.
 type identity struct {
 	program, parent, text string
-	through               bool // parent is the script found higher in the chain, not the direct parent
+	raw                   string // the text before long ones are replaced by a fingerprint, for patterns
+	through               bool   // parent is the script found higher in the chain, not the direct parent
 }
 
 // NormText makes a command or entry comparable: spaces collapsed, and very
@@ -120,6 +170,9 @@ func NormText(s string) string {
 	}
 	return s
 }
+
+// flat collapses the spaces of a text, like NormText, but keeps long texts whole.
+func flat(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 func baseName(p string) string {
 	p = strings.Trim(strings.TrimSpace(p), `"'`)
@@ -204,6 +257,13 @@ func (e *Engine) allowedLocked(rule string, id identity) bool {
 		if a.Parent != "" && !e.sameProgram(baseName(a.Parent), id.parent) {
 			continue
 		}
+		if a.By == ByPattern {
+			x := e.pattern(a.Text)
+			if x == nil || id.raw == "" || !x.MatchString(id.raw) {
+				continue
+			}
+			return true
+		}
 		if a.Text != "" && !e.same(a.Text, id.text) {
 			continue
 		}
@@ -227,19 +287,19 @@ func (e *Engine) identify(r *Rule, ev *Event) identity {
 		if t == "" {
 			t = ev.F("cmdline")
 		}
-		id.text = NormText(t)
+		id.text, id.raw = NormText(t), flat(t)
 		if r != nil && r.ID == DownloadSourceID {
 			_, site, _ := originHit(ev)
 			id.text = "site:" + site
 		}
 	case KindAccess, KindFiles:
-		id.text = NormText(ev.F("path"))
+		id.text, id.raw = NormText(ev.F("path")), flat(ev.F("path"))
 	default:
+		t := ev.Text
 		if r != nil && r.Evidence != "" {
-			id.text = NormText(fill(r.Evidence, ev))
-		} else {
-			id.text = NormText(ev.Text)
+			t = fill(r.Evidence, ev)
 		}
+		id.text, id.raw = NormText(t), flat(t)
 	}
 	return id
 }
@@ -324,7 +384,8 @@ func changeIdentity(c *Change) identity {
 	if c.Deleted {
 		parts = append(parts, "(removed)")
 	}
-	return identity{text: NormText(strings.Join(parts, " | "))}
+	t := strings.Join(parts, " | ")
+	return identity{text: NormText(t), raw: flat(t)}
 }
 
 // ----------------------------------------------------------------- storage
@@ -451,7 +512,9 @@ func (a *Allow) Describe() string {
 	if a.Parent != "" {
 		p = append(p, "started by "+a.Parent)
 	}
-	if a.Text != "" {
+	if a.Text != "" && a.By == ByPattern {
+		p = append(p, "anything that fits the pattern "+short(a.Text, 110))
+	} else if a.Text != "" {
 		p = append(p, "text "+short(a.Text, 110))
 	}
 	return strings.Join(p, ", ")

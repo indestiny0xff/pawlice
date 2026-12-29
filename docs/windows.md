@@ -46,8 +46,11 @@ Reading the Security and Sysmon logs needs administrator rights: this is why the
 than Windows does. With it Pawlice also sees: which program reads the memory of the Windows password keeper
 (event 10), code injected into another program (8, 25), network connections and name look-ups by program
 (3, 22), drivers loaded (6), files created (11) and named pipes (17, 18). Setup can download it from Microsoft
-and install it with the configuration in `setup/sysmon.xml`. If Sysmon is already installed with your own
-configuration, Pawlice reads what that configuration records.
+and install it with the configuration in `setup/sysmon.xml`. If Sysmon is already installed, setup gives it
+that same configuration ("Give Sysmon my settings", ticked by default), so that every Sysmon rule has the
+records it needs. Sysmon keeps running and nothing is reinstalled, but **the configuration it had is replaced
+and Pawlice cannot put it back**: untick the box if you maintain your own, and Pawlice will read whatever your
+configuration records. Removing Pawlice leaves a Sysmon it did not install in place.
 
 Two rules use the name look-ups (event 22):
 
@@ -70,6 +73,27 @@ Two rules use the name look-ups (event 22):
   started with a remote-debugging option or an add-on loaded from a folder, more serious when the window is
   hidden or when a script tool or a program from a temporary folder started it. Developer and testing tools
   (Puppeteer, Playwright, Selenium, VS Code debugging) are recognised and left alone.
+- **Getting around the lock on saved logins.** Recent browsers only unlock saved passwords and cookies for
+  the browser itself, so stealers go through the browser. Four things are watched:
+  - `BROWSER-COPY`: the browser started under remote control on a profile folder that sits in Temp, AppData,
+    Public or Downloads instead of the real one (stealers copy the profile because the browser refuses remote
+    control on the real one). 64 from a terminal, 88 when a script tool or a program from an unusual folder
+    started it.
+  - A browser **force-closed and then restarted under remote control** within two minutes: whichever of
+    `BROWSER-DEBUG`, `BROWSER-HIDDEN` or `BROWSER-COPY` fires is raised to 92.
+  - `BROWSER-STRANGER`: a program without a valid signature started from the browser's own install folder.
+    Everything the browser puts there is signed by its maker, whatever its name.
+  - `BROWSER-GHOST`: the browser started without a window, or far off the screen, with no remote-control
+    switch at all, by a program from an unusual folder or by a Windows program that never starts browsers
+    (stealers take over `MSBuild`, `RegAsm`, `grpconv`... and work from inside them). A terminal, a scheduled
+    task, an installed program or a page printed to PDF stay silent.
+  - `SYS-THREAD-BROWSER` (needs Sysmon): a program pushed code into the browser. Installed programs, the
+    antivirus and the few parts of Windows that do this as part of their job are left alone; any other Windows
+    program doing it is treated as taken over.
+
+  When the program that started the browser that way runs from an unusual folder, **that program** is the one
+  put on pause and stopped, together with the browser it started. A browser started by such a program also
+  gets a look inside its memory (see [how it works](how-it-works.md)).
 - **The lock on saved logins** (`BROWSER-LOCK-OFF`): the policy that switches off the browser's protection of
   saved passwords and cookies.
 - **A download tool dressed as a browser** (`DL-FAKE-BROWSER`): `curl`, `wget` or PowerShell told to introduce
@@ -116,7 +140,8 @@ All of it optional (Customize) and undone at uninstall:
 - recording of program starts with their command line (audit policy "Process Creation" and
   `ProcessCreationIncludeCmdLine_Enabled`);
 - PowerShell script block logging (`EnableScriptBlockLogging`);
-- Sysmon, if you ask for it.
+- Sysmon, if you ask for it. A Sysmon that was already there is not removed, and keeps the configuration
+  setup gave it.
 
 ## Remedies on Windows
 
@@ -131,6 +156,7 @@ you say Yes or No, with no time limit. See [how-it-works.md](how-it-works.md#pau
 - Before freezing or continuing, the program's name is checked against its process number, because the system
   reuses numbers.
 - `pawlice paused` shows what is frozen.
+- `pawlice mode` shows the level (beginner, intermediate, expert); `pawlice mode expert` changes it.
 
 ## Limits specific to Windows
 
@@ -181,9 +207,12 @@ Generated with `pawlice docs list windows md`. Details of one: `pawlice docs <ID
 | `BITS-ODD` | rule | 65 | T1197 | A background download from an unusual place started |
 | `BOOT-EXEC` | watch | 80 | T1547 | A program was set to run before Windows even starts |
 | `BOOT-TAMPER` | rule | 80 | T1562.009 | Windows' start-up safety settings were changed |
+| `BROWSER-COPY` | rule | 64 | T1185 | Your browser was started on a copy of your profile, under remote control |
 | `BROWSER-CREDS` | rule | 82 | T1555.003 | Something is reading the passwords saved in your browser |
 | `BROWSER-DEBUG` | rule | 62 | T1185 | Your browser was started with a remote control switched on |
+| `BROWSER-GHOST` | rule | 80 | T1185 | A program started your browser where you cannot see it |
 | `BROWSER-HIDDEN` | rule | 78 | T1185 | Your browser was started invisibly, under remote control |
+| `BROWSER-STRANGER` | rule | 84 | T1036.005 | An unsigned program is running from inside your browser's own folder |
 | `BROWSER-LOCK-OFF` | watch | 85 | T1562.001 | The lock on your browser's saved logins was switched off |
 | `CF-LURE` | rule | 95 | T1204.004 | This is the fake "I'm not a robot" trick! |
 | `CF-RUN` | rule | 72 | T1204.004 | A risky command was run from the Run box |
@@ -297,6 +326,7 @@ Generated with `pawlice docs list windows md`. Details of one: `pawlice docs <ID
 | `SYS-STOPPED` | rule | 70 | T1562.001 | The Sysmon watchdog was stopped |
 | `SYS-TAMPER` | rule | 78 | T1055.012 | A program was swapped for another one while starting |
 | `SYS-THREAD` | rule | 72 | T1055 | A program injected code into another program |
+| `SYS-THREAD-BROWSER` | rule | 86 | T1055 | A program pushed its own code into your browser |
 | `SYS-THREAD-LSASS` | rule | 95 | T1055 | A program injected code into Windows' password keeper |
 | `SYS-WMI` | rule | 85 | T1546.003 | A hidden trigger was planted in Windows (WMI) |
 | `TASK` | watch | 30 | T1053.005 | A new scheduled task was created |

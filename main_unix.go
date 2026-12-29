@@ -12,6 +12,7 @@ import (
 	"pawlice/cli"
 	"pawlice/core"
 	"pawlice/guard"
+	"pawlice/rules"
 	"pawlice/setup"
 	"pawlice/ui"
 )
@@ -37,7 +38,12 @@ func usage() {
 		}
 	}
 	fmt.Println()
+	fmt.Println("  --beginner       (the default) he pops up only for the most serious alerts")
+	fmt.Println("  --intermediate   he pops up for serious alerts and up")
+	fmt.Println("  --expert         he pops up for everything his rules recognise")
+	fmt.Println()
 	fmt.Println("  pawlice paused               programs he put on pause that still wait for your answer")
+	fmt.Println("  pawlice mode [level]         see or change that level later (beginner, intermediate, expert)")
 }
 
 func main() {
@@ -57,10 +63,17 @@ func main() {
 	switch cmd {
 	case "paused":
 		os.Exit(cli.Paused(os.Args[2:]))
+	case "mode":
+		os.Exit(cli.Mode(os.Args[2:]))
 	case "install":
 		cfg := core.DefaultConfig()
 		for _, a := range os.Args[2:] {
 			known := false
+			for _, m := range rules.Modes {
+				if a == "--"+m {
+					cfg.Mode, known = m, true
+				}
+			}
 			for _, o := range setup.Options {
 				if a == o.Flag {
 					o.Set(&cfg)

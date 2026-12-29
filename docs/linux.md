@@ -124,6 +124,7 @@ you say Yes or No, with no time limit. See [how-it-works.md](how-it-works.md#pau
 - Before freezing or continuing, the program's name is checked against its process number, because the system
   reuses numbers.
 - `pawlice paused` shows what is frozen.
+- `pawlice mode` shows the level (beginner, intermediate, expert); `pawlice mode expert` changes it.
 
 ## Limits specific to Linux
 

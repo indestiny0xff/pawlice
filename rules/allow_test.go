@@ -2,6 +2,7 @@ package rules
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -294,5 +295,60 @@ func TestDownloadSource(t *testing.T) {
 	}
 	if a := e.Evaluate(DownloadEvent("tool.exe", `C:\dl\tool.exe`, "https://evil-tool.pages.dev/tool.exe", "")); a == nil {
 		t.Errorf("another site on the same hosting must still warn")
+	}
+}
+
+// A pattern (regular expression) allows a family of commands for one rule,
+// and nothing outside it.
+func TestAllowPattern(t *testing.T) {
+	e := NewEngineFor("linux")
+	clock(e)
+	run := func(n string) *Alert {
+		return e.Evaluate(procEv("/tmp/build-"+n+"/tool", "make", "/tmp/build-"+n+"/tool --run"))
+	}
+	mustAlert(t, "before", run("101"), "NIX-TMP-EXEC")
+
+	e.SetAllow([]Allow{{Rule: "NIX-TMP-EXEC", By: ByPattern, Text: `^/tmp/build-\d+/tool --run$`}})
+	if a := run("102"); a != nil && a.RuleID == "NIX-TMP-EXEC" {
+		t.Errorf("a command fitting the pattern still raised %s", a.RuleID)
+	}
+	if a := run("777"); a != nil && a.RuleID == "NIX-TMP-EXEC" {
+		t.Errorf("another number fitting the pattern still raised %s", a.RuleID)
+	}
+	// outside the pattern: still watched
+	mustAlert(t, "other folder", e.Evaluate(procEv("/tmp/evil/tool", "make", "/tmp/evil/tool --run")), "NIX-TMP-EXEC")
+	// the pattern belongs to its rule only
+	e.SetAllow([]Allow{{Rule: "NIX-REVSHELL", By: ByPattern, Text: `^/tmp/build-\d+/tool --run$`}})
+	mustAlert(t, "pattern of another rule", run("103"), "NIX-TMP-EXEC")
+	// together with a program: both must fit
+	e.SetAllow([]Allow{{Rule: "NIX-TMP-EXEC", By: ByPattern, Text: `--run$`, Program: "/tmp/build-104/tool"}})
+	if a := run("104"); a != nil && a.RuleID == "NIX-TMP-EXEC" {
+		t.Errorf("program and pattern both fit, still raised")
+	}
+	mustAlert(t, "pattern fits, program does not", run("105"), "NIX-TMP-EXEC")
+	// a damaged pattern in the file allows nothing
+	e.SetAllow([]Allow{{Rule: "NIX-TMP-EXEC", By: ByPattern, Text: `([`}})
+	mustAlert(t, "bad pattern", run("106"), "NIX-TMP-EXEC")
+
+	// Windows: capitals do not matter; long commands are matched whole
+	w := NewEngine()
+	clock(w)
+	long := `"C:\Windows\System32\WScript.exe" "C:\Users\bob\AppData\Local\Temp\IXP000.TMP\a.vbs" ` + strings.Repeat("a", 400)
+	ev := func() *Event {
+		return procEv(`C:\Windows\System32\wscript.exe`, `C:\Users\bob\AppData\Local\Temp\sfx.exe`, long)
+	}
+	first := w.Evaluate(ev())
+	if first == nil {
+		t.Fatal("the long script command raised nothing")
+	}
+	w.SetAllow([]Allow{{Rule: first.RuleID, By: ByPattern, Text: `\\TEMP\\ixp\d+\.tmp\\a\.vbs" a+$`}})
+	if a := w.Evaluate(ev()); a != nil && a.RuleID == first.RuleID {
+		t.Errorf("Windows: the pattern did not cover the long command (%s)", a.RuleID)
+	}
+
+	for p, ok := range map[string]bool{`^schtasks /create /tn "Backup-\d+"`: true, ``: false, `.*`: false, `x*`: false, `([`: false, `.`: false} {
+		if err := CheckPattern(p); (err == nil) != ok {
+			t.Errorf("CheckPattern(%q) = %v, want ok=%v", p, err, ok)
+		}
 	}
 }

@@ -116,6 +116,8 @@ started. Nothing is lost if you answer No.
 - the score is 70 or more and the rule is about ransomware (files encrypted, backups deleted, wiping) or
   about stealing passwords, cookies or keys (browser logins, password stores, keychains, key loggers, fake
   password windows, a browser put under hidden remote control); or
+- the score is 70 or more and code was pushed into a browser (`SYS-THREAD-BROWSER`) or an unsigned program
+  runs from the browser's own folder (`BROWSER-STRANGER`); or
 - the score is 70 or more and code was found running from memory: `MEM-THREAD`, `MEM-PROGRAM` together with
   `MEM-THREAD` (88), or on Linux a program with no file at all (`NIX-MEMFD-EXEC`). A hidden program alone
   (`MEM-PROGRAM`, 62) shows the cat but is not frozen: honest software that unpacks itself looks the same.
@@ -147,6 +149,8 @@ program he finds, with everything it started. Yes then stops that program.
 | a batch file was double-clicked | the shell running the batch file |
 | the command was typed in a terminal | that terminal tab's shell, never the terminal or the editor itself |
 | the alert is about an ordinary program (not a tool) | that program itself, never what started it |
+| a program from Downloads, Temp... started the browser under remote control | that program, and the browser it started |
+| a program pushed code into the browser | the program that pushed it, not the browser |
 
 A terminal, a code editor, the desktop and the parts of the system are never frozen this way. When the
 launcher is already gone, the tool itself is frozen if it is still there.
@@ -179,7 +183,9 @@ own memory. The memory check looks there directly, without waiting for a rule.
 **Which programs.** Not all of them. Only a program that just started and that either
 
 - runs from a folder where programs do not normally live (the list is under "Unusual folders" below); or
-- carries no valid signature inside its file, and is not part of Windows' own folder.
+- carries no valid signature inside its file, and is not part of Windows' own folder; or
+- is a web browser just started by a program from one of those unusual folders, or by a Windows program
+  that never starts browsers (the usual first step before code is pushed into it).
 
 **When.** About 5 seconds after it started, and once more after a minute (for code that waits before
 unpacking). A file started over and over is looked at a few times only.
@@ -254,6 +260,27 @@ allow**, works like "Yes": the agent writes `requests/<alert id>.allow`, and the
 it had computed itself for that alert into `allow.json`, then answers with a calm "Done!" that says exactly
 what was allowed. From then on the engine drops any hit that an exception covers, before scoring; other rules
 still apply to the same event. Details: [allow-list.md](allow-list.md).
+
+## Three levels
+
+Not everybody wants to be asked about a new scheduled task. The level decides when the cat pops up:
+
+| Level | The cat pops up when |
+|---|---|
+| `beginner` | the alert puts a program on pause (or would, if pausing were on), or scores 90 or more |
+| `intermediate` | the same, or the alert scores 70 or more |
+| `expert` | the alert scores 30 or more: everything |
+
+What does **not** change with the level: every rule still runs, every alert from 0 to 100 is still written in
+the notebook, very dangerous programs are still put on pause, and the answers to something you asked for
+("done", "could not do it") are always shown. So a beginner loses no protection against password stealers and
+ransomware; what disappears are the questions that need some knowledge to answer (start-up entries, scheduled
+tasks, a new service, a tool used in an unusual way).
+
+The level is chosen at install (beginner by default) and changed with `pawlice mode <level>`, which needs
+administrator rights; the cat picks the change up within a few seconds. A configuration saved before levels
+existed counts as `expert`. The decision is `rules.Shown` in `rules/mode.go`, applied by the cat (`ui/`), not
+by the service.
 
 ## Staying quiet
 

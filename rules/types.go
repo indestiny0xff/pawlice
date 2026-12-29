@@ -79,6 +79,8 @@ var pauseRules70 = map[string]bool{"MEM-THREAD": true, "MEM-PROGRAM": true, "NIX
 	// the first step of an attack: protections switched off, tracks erased,
 	// administrator rights taken without asking. Pausing stops the next step.
 	"AV-OFF": true, "FW-OFF": true, "LOG-CLEAR": true, "UAC-BYPASS": true,
+	// code pushed into the browser, or a stranger posing as a part of it
+	"SYS-THREAD-BROWSER": true, "BROWSER-STRANGER": true,
 }
 
 // ShouldPause reports whether an alert is serious enough for the program
