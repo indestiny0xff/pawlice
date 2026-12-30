@@ -24,6 +24,10 @@ type Overlay struct {
 	visible  bool
 	frame    int
 	settled  bool
+	alert    *rules.Alert
+	more     int
+	view     AlertView // complete text while the mouse rests on the bubble
+	copied   time.Time // when "Copy" was last used
 	OnChoice func(choice int)
 }
 
@@ -40,33 +44,73 @@ func (o *Overlay) Visible() bool { return o.visible }
 
 // Show makes the cat appear with an alert.
 func (o *Overlay) Show(a *rules.Alert, more int) {
-	o.release()
-	s0 := RenderAlert(a, more, uiScale, 0)
-	o.scene = s0
-	o.layers[0] = newLayer(s0.Img)
+	o.alert, o.more, o.view, o.copied = a, more, AlertView{}, time.Time{}
 	o.level = a.Level
-	if a.Level >= 4 {
-		o.layers[1] = newLayer(RenderAlert(a, more, uiScale, 1).Img)
-	}
-	if o.layers[0] == nil {
+	if !o.draw() {
 		return
 	}
-	o.w, o.h = o.layers[0].w, o.layers[0].h
-	wa := workArea()
 	margin := int(14 * uiScale)
-	o.x = int(wa.R) - o.w - margin
-	o.y = int(wa.B) - o.h - margin
 	o.t0 = time.Now()
 	o.frame, o.settled, o.visible = 0, false, true
 	o.place(0, o.h+margin+20)
 	call(pShowWindow, o.hwnd, swShowNoActivate)
 	call(pSetWindowPos, o.hwnd, ^uintptr(0), 0, 0, 0, 0, 0x0001|0x0002|0x0010) // topmost, no move/size/activate
 	call(pSetTimer, o.hwnd, 1, 15, 0)
+	call(pSetTimer, o.hwnd, 2, 120, 0) // where is the mouse?
+}
+
+// draw renders the current alert in the current view and works out where
+// the window goes: bottom-right corner, growing upwards.
+func (o *Overlay) draw() bool {
+	o.release()
+	s0 := RenderAlertView(o.alert, o.more, uiScale, 0, o.view)
+	o.scene = s0
+	o.layers[0] = newLayer(s0.Img)
+	if o.alert.Level >= 4 {
+		o.layers[1] = newLayer(RenderAlertView(o.alert, o.more, uiScale, 1, o.view).Img)
+	}
+	if o.layers[0] == nil {
+		return false
+	}
+	o.w, o.h = o.layers[0].w, o.layers[0].h
+	wa := workArea()
+	margin := int(14 * uiScale)
+	o.x = int(wa.R) - o.w - margin
+	o.y = int(wa.B) - o.h - margin
+	if o.y < int(wa.T) {
+		o.y = int(wa.T)
+	}
+	return true
+}
+
+// hover shows every text in full while the mouse rests on the bubble, and
+// goes back to the short view when it leaves.
+func (o *Overlay) hover() {
+	if !o.visible || o.scene == nil || o.alert == nil || time.Since(o.t0) < 600*time.Millisecond {
+		return
+	}
+	x, y := cursorIn(o.hwnd)
+	p := image.Pt(x, y)
+	over := p.In(o.scene.Bubble)
+	if o.view.Full { // once open, the whole window counts: no flicker at the edges
+		over = p.In(image.Rect(0, 0, o.w, o.h))
+	}
+	want := o.view
+	want.Full = over && (o.view.Full || o.scene.Truncated)
+	want.Copied = !o.copied.IsZero() && time.Since(o.copied) < 1500*time.Millisecond
+	if want == o.view {
+		return
+	}
+	o.view = want
+	if o.draw() {
+		o.place(0, 0)
+	}
 }
 
 // Hide sends the cat away.
 func (o *Overlay) Hide() {
 	call(pKillTimer, o.hwnd, 1)
+	call(pKillTimer, o.hwnd, 2)
 	call(pShowWindow, o.hwnd, swHide)
 	o.visible = false
 	o.release()
@@ -134,6 +178,8 @@ func (o *Overlay) hit(x, y int) int {
 		return ChoiceNo
 	case !o.scene.Allow.Empty() && p.In(o.scene.Allow):
 		return ChoiceAllow
+	case !o.scene.Copy.Empty() && p.In(o.scene.Copy):
+		return choiceCopy
 	case p.In(o.scene.Cat):
 		return ChoiceDismiss
 	}
@@ -143,7 +189,11 @@ func (o *Overlay) hit(x, y int) int {
 func (o *Overlay) handle(hwnd uintptr, m uint32, wp, lp uintptr) (uintptr, bool) {
 	switch m {
 	case wmTimer:
-		o.tick()
+		if wp == 2 {
+			o.hover()
+		} else {
+			o.tick()
+		}
 		return 0, true
 	case wmMouseActivate:
 		return 3, true // MA_NOACTIVATE
@@ -157,7 +207,18 @@ func (o *Overlay) handle(hwnd uintptr, m uint32, wp, lp uintptr) (uintptr, bool)
 		return 1, true
 	case wmLButtonUp:
 		x, y := lpXY(lp)
-		if c := o.hit(x, y); c >= 0 {
+		c := o.hit(x, y)
+		if c == choiceCopy { // the cat stays
+			if o.alert != nil && setClipboardText(o.hwnd, CopyText(o.alert)) {
+				o.copied = time.Now()
+				o.view.Copied = true
+				if o.draw() {
+					o.place(0, 0)
+				}
+			}
+			return 0, true
+		}
+		if c >= 0 {
 			o.Hide()
 			if o.OnChoice != nil {
 				o.OnChoice(c)

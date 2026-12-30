@@ -38,6 +38,7 @@ const (
 	ChoiceYes
 	ChoiceNo
 	ChoiceAllow // "Always allow": never warn about this again
+	choiceCopy  // "Copy": the alert's text goes to the clipboard, the cat stays
 )
 
 // Scene is a rendered alert: the picture plus where the clickable parts are
@@ -46,6 +47,16 @@ type Scene struct {
 	Img          *image.RGBA
 	Cat, Yes, No image.Rectangle
 	Allow        image.Rectangle // "Always allow", when the alert can be silenced
+	Copy         image.Rectangle // "Copy"
+	Bubble       image.Rectangle // the speech bubble
+	Truncated    bool            // some text did not fit and ends with "…"
+}
+
+// AlertView says how an alert is drawn.
+type AlertView struct {
+	Full   bool // every text complete (the mouse rests on the bubble)
+	Copied bool // the Copy button was just used
+	Static bool // a picture nobody can point at: no Copy button, no hint
 }
 
 const (
@@ -71,6 +82,11 @@ func button(c *Canvas, x, y, w, h float64, label string, fill, ink color.Color, 
 // RenderAlert draws the cat and his speech bubble for an alert. more is the
 // number of other alerts waiting behind this one.
 func RenderAlert(a *rules.Alert, more int, scale float64, frame int) *Scene {
+	return RenderAlertView(a, more, scale, frame, AlertView{})
+}
+
+// RenderAlertView is RenderAlert with a choice of view.
+func RenderAlertView(a *rules.Alert, more int, scale float64, frame int, v AlertView) *Scene {
 	lvl := a.Level
 	if lvl < 1 {
 		lvl = 1
@@ -89,23 +105,38 @@ func RenderAlert(a *rules.Alert, more int, scale float64, frame int) *Scene {
 	fChip := Font{Size: 10, Bold: true}
 
 	m := NewCanvas(4, 4, scale) // only for measuring
-	title := m.Wrap(a.Title, fTitle, inner, 3)
-	explain := m.Wrap(a.Explain, fBody, inner, 10)
+	// Each text has a number of lines in the ordinary view, and a much larger
+	// one when the mouse rests on the bubble.
+	truncated := false
+	wrap := func(s string, f Font, w float64, short, full int) []string {
+		all := m.Wrap(s, f, w, full)
+		if v.Full || len(all) <= short {
+			return all
+		}
+		truncated = true
+		return m.Wrap(s, f, w, short)
+	}
+	title := wrap(a.Title, fTitle, inner, 3, 8)
+	explain := wrap(a.Explain, fBody, inner, 10, 30)
 	var evidence []string
 	if a.Evidence != "" {
-		evidence = m.Wrap(a.Evidence, fCode, inner-16, 4)
+		evidence = wrap(a.Evidence, fCode, inner-16, 4, 26)
 	}
 	var also []string
 	for i, s := range a.Also {
-		if i >= 2 {
+		if !v.Full && i >= 2 {
+			truncated = true
 			break
 		}
-		also = append(also, m.Wrap("+ "+s, fSmall, inner, 1)...)
+		if i >= 6 {
+			break
+		}
+		also = append(also, wrap("+ "+s, fSmall, inner, 1, 4)...)
 	}
-	advice := m.Wrap(a.Advice, fBody, inner, 6)
+	advice := wrap(a.Advice, fBody, inner, 6, 20)
 	var allow []string
 	if a.Allow != nil {
-		allow = m.Wrap("Always allow = never warn again about "+a.Allow.Describe(), fSmall, inner, 3)
+		allow = wrap("Always allow = never warn again about "+a.Allow.Describe(), fSmall, inner, 3, 8)
 	}
 
 	h := bubblePad + 20 + 8 // chip
@@ -169,6 +200,33 @@ func RenderAlert(a *rules.Alert, more int, scale float64, frame int) *Scene {
 		}
 		c.Fill(Ellipse(x+cw+14+float64(i)*13, y+10, 4.5, 4.5), col)
 	}
+	sc := &Scene{Truncated: truncated}
+	if !v.Static { // "Copy", small, at the right of the first row
+		label, fill, ink := "Copy", color.Color(colPaper), color.Color(colText)
+		if v.Copied {
+			label, fill, ink = "Copied", colGreen, colWhite
+		}
+		const pw, ph = 58.0, 20.0
+		px := x + inner - pw
+		c.Fill(RRect(px-1, y-1, pw+2, ph+2, ph/2+1), colBorder)
+		c.Fill(RRect(px, y, pw, ph, ph/2), fill)
+		c.TextC(px+pw/2, y+3.5, label, fChip, ink)
+		x0, y0 := c.px(px, y)
+		x1, y1 := c.px(px+pw, y+ph)
+		sc.Copy = image.Rect(int(x0), int(y0), int(math.Ceil(x1)), int(math.Ceil(y1)))
+		if truncated {
+			hint := "rest the mouse here to read it all"
+			fHint := Font{Size: 9}
+			if hx := px - 8 - c.TextW(hint, fHint); hx > x+cw+14+4*13 {
+				c.Text(hx, y+5, hint, fHint, colMuted)
+			}
+		}
+	}
+	{
+		x0, y0 := c.px(bx, by)
+		x1, y1 := c.px(bx+bubbleW, by+h)
+		sc.Bubble = image.Rect(int(x0), int(y0), int(x1), int(y1))
+	}
 	y += 28
 
 	for _, l := range title {
@@ -207,7 +265,6 @@ func RenderAlert(a *rules.Alert, more int, scale float64, frame int) *Scene {
 		}
 		y += 8
 	}
-	sc := &Scene{}
 	if a.Fix != nil {
 		c.Rect(x, y, inner, 1, colBorder)
 		y += 10

@@ -9,6 +9,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"time"
 )
 
 var (
@@ -56,6 +57,7 @@ var (
 	pCloseClipboard      = user32.NewProc("CloseClipboard")
 	pEmptyClipboard      = user32.NewProc("EmptyClipboard")
 	pGetClipboardData    = user32.NewProc("GetClipboardData")
+	pSetClipboardData    = user32.NewProc("SetClipboardData")
 	pGetClipboardOwner   = user32.NewProc("GetClipboardOwner")
 	pGetWindowThreadPID  = user32.NewProc("GetWindowThreadProcessId")
 	pMessageBox          = user32.NewProc("MessageBoxW")
@@ -73,7 +75,42 @@ var (
 	pGlobalLock   = kernel.NewProc("GlobalLock")
 	pGlobalUnlock = kernel.NewProc("GlobalUnlock")
 	pGlobalSize   = kernel.NewProc("GlobalSize")
+	pGlobalAlloc  = kernel.NewProc("GlobalAlloc")
+	pGlobalFree   = kernel.NewProc("GlobalFree")
 )
+
+// setClipboardText puts text in the clipboard, in the name of a window of ours.
+func setClipboardText(hwnd uintptr, text string) bool {
+	u, err := windows.UTF16FromString(text)
+	if err != nil {
+		return false
+	}
+	h := call(pGlobalAlloc, 0x0002, uintptr(len(u)*2)) // GMEM_MOVEABLE
+	if h == 0 {
+		return false
+	}
+	p := call(pGlobalLock, h)
+	if p == 0 {
+		call(pGlobalFree, h)
+		return false
+	}
+	copy(unsafe.Slice((*uint16)(unsafe.Pointer(p)), len(u)), u)
+	call(pGlobalUnlock, h)
+	for i := 0; call(pOpenClipboard, hwnd) == 0; i++ {
+		if i >= 4 {
+			call(pGlobalFree, h)
+			return false
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	defer call(pCloseClipboard)
+	call(pEmptyClipboard)
+	if call(pSetClipboardData, 13, h) == 0 { // CF_UNICODETEXT
+		call(pGlobalFree, h)
+		return false
+	}
+	return true
+}
 
 const (
 	wmDestroy         = 0x0002

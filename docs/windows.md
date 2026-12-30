@@ -195,6 +195,12 @@ details and limits in [how-it-works.md](how-it-works.md#looking-inside-a-program
   from a site attackers like (free hosting such as `pages.dev`, a bare number, a throwaway ending). The site is
   read from the note the browser leaves next to the file (`Zone.Identifier`); a private window leaves none.
 
+**Reading and copying an alert.** The bubble shows the first lines of each text. Rest the mouse on it and it
+grows to show everything (the whole command, every extra line); move away and it shrinks back. The small
+**Copy** button puts the complete alert in the clipboard as plain text, and the cat stays. In the notebook, an
+opened entry shows the full text and has its own "Copy this" button. An alert keeps up to 1,500 characters
+of the command or script it saw.
+
 ## What setup changes in Windows
 
 All of it optional (Customize) and undone at uninstall:

@@ -113,7 +113,7 @@ func showX11(al *rules.Alert, more int) (choice int, ok bool) {
 	if sh >= 1700 && sh < 8000 {
 		scale = 1.5
 	}
-	sc := RenderAlert(al, more, scale, 0)
+	sc := RenderAlertView(al, more, scale, 0, AlertView{Static: true})
 	w, h := sc.Img.Bounds().Dx(), sc.Img.Bounds().Dy()
 
 	// A 32-bit visual gives real transparency around the cat when the desktop

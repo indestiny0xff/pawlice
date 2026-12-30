@@ -410,6 +410,7 @@ type notebook struct {
 	alerts []rules.Alert
 	open   string
 	stamp  string
+	copied string // the entry whose text was just copied
 }
 
 func when(t time.Time) string {
@@ -466,11 +467,25 @@ func (n *notebook) draw(c *Canvas, w *Win) {
 		st := levelStyles[lvl]
 		open := n.open == a.ID
 		h := 62.0
-		var explain, advice []string
-		if open {
-			explain = c.Wrap(a.Explain, fB, cardW-44, 12)
-			advice = c.Wrap(a.Advice, fB, cardW-44, 8)
-			h += float64(len(explain)+len(advice))*17.5 + 44
+		var explain, advice, saw, also []string
+		fM := Font{Size: 10.5, Mono: true}
+		fS := Font{Size: 10.5}
+		if open { // the full story: nothing is cut short here
+			explain = c.Wrap(a.Explain, fB, cardW-44, 40)
+			advice = c.Wrap(a.Advice, fB, cardW-44, 30)
+			if all := c.Wrap(a.Evidence, fM, cardW-60, 60); len(all) > 1 {
+				saw = all // the closed card only shows its first line
+			}
+			for _, s := range a.Also {
+				also = append(also, c.Wrap("+ "+s, fS, cardW-44, 6)...)
+			}
+			h += float64(len(explain)+len(advice))*17.5 + 44 + 36
+			if len(saw) > 0 {
+				h += float64(len(saw))*14 + 12 + 8
+			}
+			if len(also) > 0 {
+				h += float64(len(also))*15 + 6
+			}
 		}
 		if y+h > top-20 && y < w.H {
 			id := a.ID
@@ -511,6 +526,21 @@ func (n *notebook) draw(c *Canvas, w *Win) {
 					yy += 17.5
 				}
 				yy += 6
+				if len(saw) > 0 {
+					bh := float64(len(saw))*14 + 12
+					c.Fill(RRect(x+22, yy, cardW-44, bh, 7), colCode)
+					for i, l := range saw {
+						c.Text(x+30, yy+6+float64(i)*14, l, fM, colInk)
+					}
+					yy += bh + 8
+				}
+				if len(also) > 0 {
+					for _, l := range also {
+						c.Text(x+22, yy, l, fS, colMuted)
+						yy += 15
+					}
+					yy += 6
+				}
 				c.Text(x+22, yy, "What to do", Font{Size: 12.5, Bold: true}, st.Accent)
 				meta := a.Source
 				if a.Mitre != "" {
@@ -523,6 +553,16 @@ func (n *notebook) draw(c *Canvas, w *Win) {
 					c.Text(x+22, yy, l, fB, colText)
 					yy += 17.5
 				}
+				label := "Copy this"
+				if n.copied == id {
+					label = "Copied"
+				}
+				al := *a
+				w.Button(c, x+cardW-14-120, yy+4, 120, 28, label, false, func() {
+					if setClipboardText(w.hwnd, CopyText(&al)) {
+						n.copied = id
+					}
+				})
 			}
 		}
 		y += h + 10

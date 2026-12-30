@@ -13,6 +13,10 @@ import (
 
 const defaultCooldown = 45 * time.Second
 
+// How much of a command or script an alert keeps as "what I saw". The cat's
+// bubble shows the first lines and the rest on demand.
+const evidenceMax = 1500
+
 // Engine scores events. It is safe for concurrent use.
 type Engine struct {
 	os      string // "windows", "linux" or "darwin"
@@ -321,9 +325,9 @@ func (e *Engine) Evaluate(ev *Event) *Alert {
 	case top.r.Evidence != "":
 		a.Evidence = fill(top.r.Evidence, ev)
 	case ev.F("cmdline") != "":
-		a.Evidence = clip(ev.F("cmdline"), 400)
+		a.Evidence = clip(ev.F("cmdline"), evidenceMax)
 	default:
-		a.Evidence = clip(ev.Text, 400)
+		a.Evidence = clip(ev.Text, evidenceMax)
 	}
 	if decoded != "" {
 		a.Evidence = clip(a.Evidence, 180) + "  ⇒ decoded: " + clip(decoded, 220)
@@ -485,7 +489,7 @@ func (e *Engine) EvaluateChange(c *Change) *Alert {
 		a.Evidence = clip(c.Name, 120) + "  ⇒ runs: " + clip(c.Detail, 280)
 	case WFile:
 		a.Source = "File watch"
-		a.Evidence = clip(c.Detail, 400)
+		a.Evidence = clip(c.Detail, evidenceMax)
 	case WRegSubkeys:
 		a.Evidence = clip(c.Scope+`\`+c.Name, 400)
 	default:
