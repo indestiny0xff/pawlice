@@ -181,27 +181,10 @@ func killPID(pidText, image string) (string, error) {
 	return "I stopped " + name + " and everything it had started.", nil
 }
 
-func argsOf(cmd string) string {
-	cmd = strings.TrimSpace(cmd)
-	if strings.HasPrefix(cmd, `"`) {
-		if i := strings.Index(cmd[1:], `"`); i >= 0 {
-			return strings.TrimSpace(cmd[i+2:])
-		}
-	}
-	if i := strings.IndexAny(cmd, " \t"); i >= 0 {
-		return strings.TrimSpace(cmd[i+1:])
-	}
-	return ""
-}
-
 // runningCommand finds the programs whose command line contains what was
 // typed in the Run box.
 func runningCommand(cmd string, procs []procInfo) ([]procInfo, error) {
-	needle := strings.ToLower(argsOf(cmd))
-	if len(needle) < 8 {
-		needle = strings.ToLower(strings.TrimSpace(cmd))
-	}
-	if len(needle) < 8 {
+	if len(strings.TrimSpace(cmd)) < 8 {
 		return nil, errors.New("the command was too short for me to find it safely")
 	}
 	self := uint32(os.Getpid())
@@ -210,7 +193,7 @@ func runningCommand(cmd string, procs []procInfo) ([]procInfo, error) {
 		if p.pid <= 4 || p.pid == self || protected[strings.ToLower(p.exe)] {
 			continue
 		}
-		if cl := strings.ToLower(commandLine(p.pid)); cl != "" && strings.Contains(cl, needle) {
+		if cl := commandLine(p.pid); cl != "" && rules.RunBoxMatch(cmd, cl) {
 			out = append(out, p)
 		}
 	}
@@ -233,6 +216,79 @@ func runningFor(pid uint32) (time.Duration, bool) {
 		return 0, false
 	}
 	return time.Since(time.Unix(0, c.Nanoseconds())), true
+}
+
+// pauseStarted freezes the programs with these process numbers, each with
+// all it started. A program that has already finished cannot be frozen, but
+// what it started and left running can: those are frozen in its place.
+func pauseStarted(pids []int) ([]Frozen, string, error) {
+	if len(pids) == 0 {
+		return nil, "", errors.New("no program known")
+	}
+	procs := snapshot()
+	live := map[uint32]procInfo{}
+	for _, p := range procs {
+		live[p.pid] = p
+	}
+	recent := func(pid uint32) bool {
+		age, ok := runningFor(pid)
+		return ok && age <= runBoxWindow
+	}
+	var roots []procInfo
+	for _, n := range pids {
+		pid := uint32(n)
+		if p, ok := live[pid]; ok && recent(pid) {
+			roots = append(roots, p)
+			continue
+		}
+		// gone (or its number was given to another program since): its children
+		for _, p := range procs {
+			if p.ppid == pid && recent(p.pid) {
+				roots = append(roots, p)
+			}
+		}
+	}
+	var all []Frozen
+	seen := map[int]bool{}
+	name := ""
+	for _, p := range roots {
+		if seen[int(p.pid)] {
+			continue
+		}
+		list, n, err := pauseTree(strconv.Itoa(int(p.pid)), p.exe)
+		if err != nil {
+			continue
+		}
+		if name == "" {
+			name = n
+		}
+		for _, f := range list {
+			if !seen[f.PID] {
+				seen[f.PID] = true
+				all = append(all, f)
+			}
+		}
+	}
+	if len(all) == 0 {
+		return nil, "", errors.New("it had already finished")
+	}
+	return all, name, nil
+}
+
+// pauseLeftBy freezes what a program that has already finished had started
+// and left running. Nothing is done when the number belongs to a running
+// program: it may have been given to another one since.
+func pauseLeftBy(pidText string) ([]Frozen, string, error) {
+	n, err := strconv.ParseUint(strings.TrimSpace(pidText), 10, 32)
+	if err != nil || n <= 4 {
+		return nil, "", errors.New("I lost track of that program")
+	}
+	for _, p := range snapshot() {
+		if p.pid == uint32(n) {
+			return nil, "", errors.New("that number belongs to another program now")
+		}
+	}
+	return pauseStarted([]int{int(n)})
 }
 
 // pauseByCommand freezes every program running that command, with all it started.

@@ -37,6 +37,9 @@ func Run(stop <-chan struct{}, cfg core.Config, statePath string, sink func(*rul
 	if cfg.FileAudit && cfg.SecurityLog {
 		go sources.FollowSecrets(stop, logf)
 	}
+	groups := map[string]bool{rules.GroupStartup: cfg.Startup, rules.GroupSettings: cfg.Settings, rules.GroupRunBox: cfg.RunBox}
+	p := sources.NewPoller(groups, statePath)
+	RunBoxStarted = sources.RunBoxStarted
 	on := map[string]bool{"security": cfg.SecurityLog, "powershell": cfg.PowerShell, "defender": cfg.Defender, "sysmon": cfg.Sysmon}
 	for _, ch := range sources.Channels {
 		if !on[ch.Group] {
@@ -49,14 +52,18 @@ func Run(stop <-chan struct{}, cfg core.Config, statePath string, sink func(*rul
 				if mem != nil {
 					mem.Note(ev)
 				}
+				// Started by the desktop: perhaps a command typed in the Run box.
+				// Remember its process number and read the Run box history now.
+				if cfg.RunBox && sources.StartedByDesktop(ev) {
+					sources.NoteStart(ev)
+					p.Kick("RUNMRU")
+				}
 				if a := eng.Evaluate(ev); a != nil {
 					sink(a)
 				}
 			}, logf)
 		}(ch)
 	}
-	groups := map[string]bool{rules.GroupStartup: cfg.Startup, rules.GroupSettings: cfg.Settings, rules.GroupRunBox: cfg.RunBox}
-	p := sources.NewPoller(groups, statePath)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()

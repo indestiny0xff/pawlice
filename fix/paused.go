@@ -63,7 +63,13 @@ func Hold(alertID, rule, title, pid, image string) (string, error) {
 	}
 	procs, name, err := pauseTree(pid, image)
 	if err != nil {
-		return "", err
+		// It has already finished: what it started and left running is
+		// paused in its place.
+		left, n, lerr := pauseLeftBy(pid)
+		if lerr != nil {
+			return "", err
+		}
+		procs, name = left, n
 	}
 	heldMu.Lock()
 	defer heldMu.Unlock()
@@ -72,12 +78,19 @@ func Hold(alertID, rule, title, pid, image string) (string, error) {
 }
 
 // HoldCommand pauses every program that is running the given command line
-// (what was typed in the Run box), each with everything it started.
-func HoldCommand(alertID, rule, title, cmd string) (string, error) {
+// (what was typed in the Run box), each with everything it started. pids are
+// the process numbers of the programs known to have been started with that
+// command: they are paused first, and if one has already finished, what it
+// started is. Without them, or when none is left, the running programs are
+// searched for that command line.
+func HoldCommand(alertID, rule, title, cmd string, pids ...int) (string, error) {
 	if alertID == "" {
 		return "", errors.New("no alert to attach the pause to")
 	}
-	procs, name, err := pauseByCommand(cmd)
+	procs, name, err := pauseStarted(pids)
+	if err != nil {
+		procs, name, err = pauseByCommand(cmd)
+	}
 	if err != nil {
 		return "", err
 	}

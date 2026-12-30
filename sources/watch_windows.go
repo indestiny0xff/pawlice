@@ -31,12 +31,13 @@ type Poller struct {
 	next      map[string]time.Time
 	dirty     bool
 	lastSave  time.Time
+	kick      chan string
 }
 
 // NewPoller creates a poller for the given watch groups. State is persisted in
 // statePath so that changes made while Pawlice was not running are still seen.
 func NewPoller(groups map[string]bool, statePath string) *Poller {
-	p := &Poller{state: map[string]snapshot{}, statePath: statePath, next: map[string]time.Time{}}
+	p := &Poller{state: map[string]snapshot{}, statePath: statePath, next: map[string]time.Time{}, kick: make(chan string, 16)}
 	for i := range rules.Watches {
 		if groups[rules.Watches[i].Group] {
 			p.watches = append(p.watches, &rules.Watches[i])
@@ -62,7 +63,26 @@ func (p *Poller) Run(stop <-chan struct{}, emit func(*rules.Change)) {
 			p.save(true)
 			return
 		case <-t.C:
+		case id := <-p.kick:
+			delete(p.next, id) // due now
 		}
+	}
+}
+
+// Kick has one watch checked right away, and again a moment later, instead
+// of at its next turn. Used for the Run box history when Explorer has just
+// started a program: the typed command is then judged at once, not up to a
+// second later.
+func (p *Poller) Kick(id string) {
+	send := func() {
+		select {
+		case p.kick <- id:
+		default:
+		}
+	}
+	send()
+	for _, d := range []time.Duration{150 * time.Millisecond, 450 * time.Millisecond} {
+		time.AfterFunc(d, send)
 	}
 }
 

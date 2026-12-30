@@ -165,6 +165,16 @@ program he finds, with everything it started. Yes then stops that program.
 A terminal, a code editor, the desktop and the parts of the system are never frozen this way. When the
 launcher is already gone, the tool itself is frozen if it is still there.
 
+**When the program has already finished (Windows).** Some programs only start another one and leave. If the
+program an alert points at is gone when the pause comes, what it started and left running is frozen in its
+place.
+
+**A command typed in the Run box (Windows).** The Run box history is read once a second, and also at once
+each time the desktop starts a program, so the typed command is judged as it starts. The pause then goes to
+the exact program the desktop started with that command (by its process number, with everything it started),
+even when Windows replaced a `%variable%` of the typed text. Only when that record is missing are the running
+programs searched for the command.
+
 **Answering later.** `pawlice paused` lists what is frozen, `pawlice paused stop <No.>` and
 `pawlice paused continue <No.>` answer without the cat. The list survives a restart of the service. Restarting
 the computer ends every program, frozen or not. Removing Pawlice lets everything continue, so that nothing

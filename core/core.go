@@ -20,7 +20,7 @@ const (
 	Name        = "Pawlice"
 	CatName     = "Officer Whiskers"
 	ServiceName = "Pawlice"
-	Version     = "1.0.1"
+	Version     = "1.0.2"
 )
 
 func env(name, def string) string {

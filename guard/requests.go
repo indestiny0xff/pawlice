@@ -69,6 +69,10 @@ func (p *pending) take(id string) *rules.Fix {
 	return f
 }
 
+// RunBoxStarted, when set, gives the process numbers of the programs that
+// were just started with a command typed in the Run box (Windows).
+var RunBoxStarted func(typed string) []int
+
 // Hold puts the program behind a very serious alert on pause, when that
 // option is on, and says so in the alert. It stays paused until the user
 // answers: nothing here ever resumes it by itself.
@@ -79,7 +83,21 @@ func Hold(a *rules.Alert, cfg core.Config, logf func(string, ...any)) {
 	var name string
 	var err error
 	if a.Fix.Kind == rules.FixKillCmd {
-		name, err = fix.HoldCommand(a.ID, a.RuleID, a.Title, a.Fix.Arg)
+		// The programs the desktop just started with that command, by their
+		// process number; failing that, a search of what is running. The
+		// record of the start may come a moment after the Run box history.
+		for try := 0; try < 2; try++ {
+			var pids []int
+			if RunBoxStarted != nil {
+				pids = RunBoxStarted(a.Fix.Arg)
+			}
+			if name, err = fix.HoldCommand(a.ID, a.RuleID, a.Title, a.Fix.Arg, pids...); err == nil {
+				break
+			}
+			if try == 0 {
+				time.Sleep(350 * time.Millisecond)
+			}
+		}
 	} else {
 		// The program that launched the tool, when there is one: the tool has
 		// usually finished already, its launcher has not. From then on Yes
