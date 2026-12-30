@@ -39,7 +39,7 @@ var MemRules = []Rule{
 		Explain: "I looked inside a program that had just started and found a whole second program there, ready to run, that was never a file on your disk. Malware does this to keep its real code away from antivirus scans. A few honest programs that protect or unpack themselves do it too.",
 		Advice:  advMem, Fix: "kill-proc", Evidence: "{image}   {detail}",
 		When:  "a whole program (its header) is found in executable memory that does not come from a file on disk",
-		Field: map[string]*regexp.Regexp{"finding": re(`program`)},
+		Field: map[string]*regexp.Regexp{"finding": re(`program`)}, FieldUnless: map[string]*regexp.Regexp{"finding": re(`debugged`)},
 		DynScore: func(e *Event) int {
 			if strings.Contains(e.F("finding"), "thread") {
 				return 84
@@ -51,5 +51,5 @@ var MemRules = []Rule{
 		Explain: "I looked inside a program that had just started. Part of it is running from a piece of memory that does not come from any file on your disk. That is how code hidden or injected by malware runs. A few honest programs that protect themselves do it too.",
 		Advice:  advMem, Fix: "kill-proc", Evidence: "{image}   {detail}",
 		When:  "a thread of the program was started inside executable memory that does not come from a file on disk",
-		Field: map[string]*regexp.Regexp{"finding": re(`thread`)}},
+		Field: map[string]*regexp.Regexp{"finding": re(`thread`)}, FieldUnless: map[string]*regexp.Regexp{"finding": re(`debugged`)}},
 }

@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -32,7 +33,7 @@ type Channel struct {
 // Channels lists every log and the event IDs that have rules.
 var Channels = []Channel{
 	{Path: "Security", Short: "security", Label: "Windows Security log", Group: "security",
-		IDs:   []int{1102, 4688, 4719, 4720, 4722, 4724, 4732, 4625},
+		IDs:   []int{1102, 4688, 4719, 4720, 4722, 4724, 4732, 4625, 4663},
 		Extra: []string{`*[System[(EventID=4624)]] and *[EventData[Data[@Name='LogonType']='10']]`}},
 	{Path: "System", Short: "system", Label: "Windows System log", Group: "security", IDs: []int{104, 7045}},
 	{Path: "Microsoft-Windows-Bits-Client/Operational", Short: "bits", Label: "Background downloads log", Group: "security", IDs: []int{59}},
@@ -43,7 +44,7 @@ var Channels = []Channel{
 	{Path: "Microsoft-Windows-Windows Defender/Operational", Short: "defender", Label: "Windows Defender", Group: "defender",
 		IDs: []int{1006, 1015, 1116, 1118, 1119, 5001, 5007, 5010, 5012, 5013}},
 	{Path: "Microsoft-Windows-Sysmon/Operational", Short: "sysmon", Label: "Sysmon", Group: "sysmon",
-		IDs: []int{1, 3, 4, 6, 8, 10, 11, 17, 18, 20, 22, 25}},
+		IDs: []int{1, 3, 4, 6, 7, 8, 10, 11, 17, 18, 20, 22, 25}},
 }
 
 var (
@@ -159,6 +160,20 @@ func subscribeOnce(c Channel, stop <-chan struct{}, emit func(*rules.Event)) err
 					continue
 				}
 				if ev := parse(c, xmlText); ev != nil {
+					if ev.Channel == "sysmon" && ev.ID == 10 && rules.IsBrowserExe(ev.F("targetimage")) {
+						// Starting a program also opens it with every right: wait
+						// for the record of the start, to tell "opened the browser
+						// it just started" (a link clicked in an application) from
+						// "reached into a browser that was running".
+						go func() {
+							time.Sleep(3 * time.Second)
+							if procTree.StartedBy(winPid(ev.F("targetprocessid")), winPid(ev.F("sourceprocessid"))) {
+								ev.Fields["child"] = "yes"
+							}
+							emit(ev)
+						}()
+						continue
+					}
 					emit(ev)
 				}
 			}
@@ -280,6 +295,29 @@ func parse(c Channel, text string) *rules.Event {
 		}
 		f["parentpid"] = f["processid"] // in this record "ProcessId" is the creator
 		asProc(f["newprocessname"], f["commandline"], f["parentprocessname"])
+	case c.Short == "security" && id == 4663:
+		// "a program read a file that carries the audit mark" (see fileaudit_windows.go)
+		if !strings.EqualFold(strings.TrimSpace(f["objecttype"]), "File") || winPid(f["accessmask"])&1 == 0 {
+			return nil
+		}
+		path := strings.TrimSpace(f["objectname"])
+		what := rules.WinAccessWhat(path)
+		if isDecoy(path) {
+			what = "decoy"
+		}
+		if what == "" {
+			return nil // one of the other files of a watched folder
+		}
+		image, pid := strings.TrimSpace(f["processname"]), winPid(f["processid"])
+		if !firstAccess(pid, path, e.Time) {
+			return nil // the same program opening the same file again
+		}
+		e.Kind, e.Text = rules.KindAccess, path
+		f["what"], f["image"], f["path"] = what, image, path
+		f["processid"], f["pid"] = fmt.Sprint(pid), fmt.Sprint(pid)
+		noteSigned(f, image)
+	case c.Short == "sysmon" && id == 10:
+		noteSigned(f, f["sourceimage"])
 	case c.Short == "powershell-classic" && id == 400:
 		m := reHostApp.FindStringSubmatch(e.Text)
 		if m == nil || strings.TrimSpace(m[1]) == "" {
@@ -295,6 +333,39 @@ func parse(c Channel, text string) *rules.Event {
 		e.Text = f["scriptblocktext"]
 	}
 	return e
+}
+
+// noteSigned says, for a program installed under Program Files, whether it
+// carries a valid signature: the rules trust installed programs only then.
+func noteSigned(f map[string]string, image string) {
+	if !rules.InProgramFiles(image) {
+		return
+	}
+	f["signed"] = "yes"
+	if !signedCached(image) {
+		f["signed"] = "no"
+	}
+}
+
+var accessSeen = struct {
+	sync.Mutex
+	m map[string]time.Time
+}{m: map[string]time.Time{}}
+
+// firstAccess reports whether this program opening this file is news: the
+// same pair is passed on once a minute at most.
+func firstAccess(pid int, path string, now time.Time) bool {
+	key := fmt.Sprint(pid) + "|" + strings.ToLower(path)
+	accessSeen.Lock()
+	defer accessSeen.Unlock()
+	if t, ok := accessSeen.m[key]; ok && now.Sub(t) < time.Minute {
+		return false
+	}
+	if len(accessSeen.m) > 5000 {
+		accessSeen.m = map[string]time.Time{}
+	}
+	accessSeen.m[key] = now
+	return true
 }
 
 // procTree links program starts into chains (parent, grandparent...).

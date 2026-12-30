@@ -34,6 +34,9 @@ func Run(stop <-chan struct{}, cfg core.Config, statePath string, sink func(*rul
 			}
 		}, logf)
 	}
+	if cfg.FileAudit && cfg.SecurityLog {
+		go sources.FollowSecrets(stop, logf)
+	}
 	on := map[string]bool{"security": cfg.SecurityLog, "powershell": cfg.PowerShell, "defender": cfg.Defender, "sysmon": cfg.Sysmon}
 	for _, ch := range sources.Channels {
 		if !on[ch.Group] {

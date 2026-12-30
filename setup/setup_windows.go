@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"syscall"
@@ -29,6 +30,7 @@ import (
 	"pawlice/core"
 	"pawlice/fix"
 	"pawlice/rules"
+	"pawlice/sources"
 )
 
 //go:embed sysmon.xml
@@ -181,6 +183,12 @@ func Install(cfg core.Config, report Progress) error {
 		}
 	} else {
 		set(1, Skipped, "not selected")
+	}
+	// ... and who opens saved passwords and wallets (the service marks the folders)
+	if cfg.FileAudit && cfg.SecurityLog {
+		if err := enableFileAudit(&cfg); err != nil {
+			set(1, Warn, "could not switch on the watch over saved passwords: "+err.Error())
+		}
 	}
 
 	// 2. script block logging
@@ -337,14 +345,38 @@ var (
 )
 
 // procAuditOn tells whether Windows already records program starts.
-func procAuditOn() (bool, error) {
+func procAuditOn() (bool, error) { return auditOn(&procCreationGUID) }
+
+// "File System" audit setting: Windows notes who opens the files that carry an audit mark
+const fileSystemAudit = "{0CCE921D-69AE-11D9-BED3-505054503030}"
+
+var fileSystemGUID = windows.GUID{Data1: 0x0CCE921D, Data2: 0x69AE, Data3: 0x11D9, Data4: [8]byte{0xBE, 0xD3, 0x50, 0x50, 0x54, 0x50, 0x30, 0x30}}
+
+// enableFileAudit switches on the recording of who opens marked files. The
+// marks themselves are put by the service, on password and wallet folders only.
+func enableFileAudit(cfg *core.Config) error {
+	on, qerr := auditOn(&fileSystemGUID)
+	if on {
+		return nil
+	}
+	if out, err := run(sys32("auditpol.exe"), "/set", "/subcategory:"+fileSystemAudit, "/success:enable"); err != nil {
+		return fmt.Errorf("%v %s", err, out)
+	}
+	if qerr == nil {
+		cfg.Did.FileAudit = true
+	}
+	return nil
+}
+
+// auditOn tells whether one of Windows' audit settings records successes.
+func auditOn(sub *windows.GUID) (bool, error) {
 	type info struct {
 		Sub   windows.GUID
 		Flags uint32
 		Cat   windows.GUID
 	}
 	var p *info
-	r, _, _ := procAuditQuerySystemPol.Call(uintptr(unsafe.Pointer(&procCreationGUID)), 1, uintptr(unsafe.Pointer(&p)))
+	r, _, _ := procAuditQuerySystemPol.Call(uintptr(unsafe.Pointer(sub)), 1, uintptr(unsafe.Pointer(&p)))
 	if r == 0 || p == nil {
 		return false, errAuditQueryUnavailable
 	}
@@ -444,7 +476,13 @@ func installSysmon() error {
 	if err := os.WriteFile(conf, sysmonConfig, 0o644); err != nil {
 		return err
 	}
-	if out, err := run(path, "-accepteula", "-i", conf); err != nil {
+	out, err := run(path, "-accepteula", "-i", conf)
+	if err != nil && os.WriteFile(conf, plainSysmonConfig(), 0o644) == nil {
+		// an older Sysmon may not understand my newest settings: the plain ones then
+		run(path, "-u", "force")
+		out, err = run(path, "-accepteula", "-i", conf)
+	}
+	if err != nil {
 		lines := strings.Split(out, "\n")
 		return fmt.Errorf("Sysmon setup said: %s", strings.TrimSpace(lines[len(lines)-1]))
 	}
@@ -482,6 +520,12 @@ func existingSysmon() string {
 	return ""
 }
 
+var reSysmonExtra = regexp.MustCompile(`(?s)[ \t]*<!-- extra:start -->.*?<!-- extra:else\r?\n(.*?)[ \t]*extra:end -->\r?\n`)
+
+// plainSysmonConfig is the Sysmon configuration without its newest parts
+// (the ones between "extra" marks), for a Sysmon that refuses the full one.
+func plainSysmonConfig() []byte { return reSysmonExtra.ReplaceAll(sysmonConfig, []byte("$1")) }
+
 // updateSysmonConfig gives an already installed Sysmon Pawlice's settings.
 // Its former settings are replaced; Sysmon keeps running throughout.
 func updateSysmonConfig() error {
@@ -500,7 +544,12 @@ func updateSysmonConfig() error {
 	if err := os.WriteFile(conf, sysmonConfig, 0o644); err != nil {
 		return err
 	}
-	if out, err := run(exe, "-c", conf); err != nil {
+	out, err := run(exe, "-c", conf)
+	if err != nil && os.WriteFile(conf, plainSysmonConfig(), 0o644) == nil {
+		// an older Sysmon may not understand my newest settings: the plain ones then
+		out, err = run(exe, "-c", conf)
+	}
+	if err != nil {
 		lines := strings.Split(out, "\n")
 		return fmt.Errorf("Sysmon said: %s", strings.TrimSpace(lines[len(lines)-1]))
 	}
@@ -620,6 +669,14 @@ func Uninstall(report Progress) error {
 	}
 	if cfg.Did.CmdLine {
 		delValue(auditKey, "ProcessCreationIncludeCmdLine_Enabled")
+		n++
+	}
+	if cfg.Did.FileAudit {
+		run(sys32("auditpol.exe"), "/set", "/subcategory:"+fileSystemAudit, "/success:disable")
+		n++
+	}
+	// the marks on password and wallet folders, and the bait wallets
+	if sources.UnmarkSecrets() > 0 {
 		n++
 	}
 	if cfg.Did.ScriptBlock {

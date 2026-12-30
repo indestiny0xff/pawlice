@@ -59,6 +59,14 @@ func (t *ProcTree) Add(pid, ppid int, image, parentImage string, now time.Time) 
 	}
 }
 
+// StartedBy reports whether the program pid was started by the program ppid.
+func (t *ProcTree) StartedBy(pid, ppid int) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	n, ok := t.procs[pid]
+	return ok && pid > 0 && n.ppid == ppid
+}
+
 // Ancestors returns the chain above a program that was just started: its
 // parent first, then the parent's parent, and so on (at most depth programs).
 // parentImage is what the record itself says about the direct parent; it is

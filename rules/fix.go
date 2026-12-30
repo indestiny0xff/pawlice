@@ -42,6 +42,8 @@ func fixFor(r *Rule, e *Event, level int) *Fix {
 		pid, image = e.F("sourceprocessid"), e.F("sourceimage")
 	case "kill-proc":
 		pid, image = e.F("processid"), e.F("image")
+	case "kill-parent": // the program that started this one (what it started goes with it)
+		pid, image = e.F("parentpid"), e.F("parent")
 	default:
 		if e.Kind != KindProc && e.Kind != KindScript {
 			return nil

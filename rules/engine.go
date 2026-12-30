@@ -30,7 +30,9 @@ type Engine struct {
 	seq     int
 	// when a command last force-closed a browser
 	browserKill time.Time
-	Now         func() time.Time
+	// warning signs raised lately, per program (see combine)
+	combo map[string]map[string]comboSeen
+	Now   func() time.Time
 }
 
 // NewEngine returns a ready engine with the Windows rules.
@@ -327,6 +329,20 @@ func (e *Engine) Evaluate(ev *Event) *Alert {
 		a.Evidence = clip(a.Evidence, 180) + "  ⇒ decoded: " + clip(decoded, 220)
 	}
 	a.Fix = fixFor(top.r, ev, a.Level)
+	// Two different warning signs from the same program within a few minutes
+	// are rarely a coincidence: together they are serious.
+	if before := e.combine(a, now); len(before) > 0 {
+		a.Combo = len(before) + 1
+		want := 82
+		if len(before) >= 2 {
+			want = 92
+		}
+		if a.Score < want {
+			a.Score = want
+			a.Level = LevelFor(a.Score)
+		}
+		a.Also = append([]string{"A moment ago the same program also did this: " + strings.Join(before, "; ")}, a.Also...)
+	}
 	a.Allow = e.propose(top.r, ev, e.identify(top.r, ev))
 	switch ev.Kind {
 	case KindClipboard:

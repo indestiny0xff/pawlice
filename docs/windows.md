@@ -28,6 +28,7 @@ programs and there is no driver.
 | Security | 4688 | every program start with its command line (setup switches this recording on) |
 | Security | 1102, 4719 | the security log was wiped, the recording policy was changed |
 | Security | 4720, 4722, 4724, 4732 | account created, enabled, password reset, added to a group such as Administrators |
+| Security | 4663 | which program opened a saved-password, cookie or crypto-wallet file (see "Who opens your saved passwords") |
 | Security | 4625, 4624 (remote desktop type) | wrong passwords in a row, someone logged in from another computer |
 | System | 104, 7045 | a log was wiped, a new service was installed |
 | Microsoft-Windows-PowerShell/Operational | 4104 | the text of every PowerShell script that runs, already decoded by Windows (setup switches this on) |
@@ -36,7 +37,7 @@ programs and there is no driver.
 | Microsoft-Windows-Bits-Client/Operational | 59 | a background download was started |
 | Microsoft-Windows-WMI-Activity/Operational | 5861 | a permanent WMI subscription (a way to run a program on a trigger) |
 | Microsoft-Windows-VHDMP-Operational | 1 | a disk image was opened |
-| Microsoft-Windows-Sysmon/Operational | 1, 3, 4, 6, 8, 10, 11, 17, 18, 20, 22, 25 | optional, see below |
+| Microsoft-Windows-Sysmon/Operational | 1, 3, 4, 6, 7, 8, 10, 11, 17, 18, 20, 22, 25 | optional, see below |
 
 Reading the Security and Sysmon logs needs administrator rights: this is why the patrol is a service.
 
@@ -52,14 +53,62 @@ records it needs. Sysmon keeps running and nothing is reinstalled, but **the con
 and Pawlice cannot put it back**: untick the box if you maintain your own, and Pawlice will read whatever your
 configuration records. Removing Pawlice leaves a Sysmon it did not install in place.
 
-Two rules use the name look-ups (event 22):
+Three rules use the name look-ups (event 22):
 
+- `SYS-DNS-IPCHECK`: a program running from Temp, Downloads, Public or AppData asks one of the sites whose only
+  job is to tell a computer its public address and country (ipify, ip-api, ipinfo...). Nearly every password
+  stealer starts with that. Alone it is a calm note (42); it counts when [something else follows](how-it-works.md#signals-that-add-up).
 - `SYS-DNS-LOL`: a Windows scripting tool (PowerShell and the like) looks up a site attackers like.
 - `SYS-DNS-DROP`: a program running from Temp, Downloads, Public or AppData looks up an online service that
   malware hides behind (Telegram, Discord, paste sites, quick tunnels, crypto-network gateways, and with a
   lower score Notion, Slack, Trello, Dropbox, Google Sheets and others), without being that service's own app,
   a browser or a common developer tool. The list follows the [lolC2 project](https://lolc2.github.io); services
   that honest programs contact all day (GitHub, Microsoft Graph, Azure storage, AI services) are left out.
+
+Other Sysmon rules aimed at password stealers:
+
+- `SYS-THREAD-DESKTOP` (86, pauses): a program from outside Windows and Program Files pushes its code into
+  Explorer, your desktop.
+- `SYS-THREAD-SCRIPT` (84, pauses): PowerShell, a script host, MSBuild or a similar tool pushes code into
+  another program.
+- `SYS-BROWSER-WRITE` (62, or 88 and paused from an unusual folder): a program opens a browser that was already
+  running with the right to write into its memory. A program opening the browser it just started (a link
+  clicked in an application) is not counted.
+- `SYS-DLL-IMPOSTOR` (66, or 80 and paused from Downloads or Temp; event 7): a program in your own folders loads
+  a library that has the name of a Windows component (`version.dll`, `winhttp.dll`...) but sits next to the
+  program and is not signed by Microsoft. Game folders are left out: game modifications use the same trick.
+- `SYS-LSASS-TOUCH` (58): a program from outside Windows, or an unsigned one in Program Files, opens the Windows
+  password keeper with more than the right to look at its name, without reading its memory (that is
+  `SYS-LSASS-READ`, 90).
+
+### Who opens your saved passwords
+
+Most password stealers do nothing clever: they open the files where the browser keeps saved passwords and
+cookies, and the files of crypto wallets, and copy them. Windows can write down which program opens a file,
+but only for files it was asked to watch. With "Note who opens saved passwords" ticked (it is by default):
+
+- setup switches on the Windows audit setting "File System" (successes only);
+- the service puts an audit mark on the few folders that matter, for every user of the PC: each browser
+  profile (Chrome, Edge, Brave, Vivaldi, Opera, Firefox), the folder holding the browser's key, known wallet
+  programs and wallet add-ons. Only the files directly in those folders are watched, not the browser's cache;
+- Windows then records event 4663 each time a program reads one of them, and three rules judge the reader:
+  `WIN-ACC-BROWSER` (86), `WIN-ACC-WALLET` (88) and `WIN-ACC-DECOY` (92). All three pause the program.
+
+Readers that are fine: the browsers themselves, the wallet's own program, a signed program installed under
+Program Files (a password manager, a backup tool, an antivirus), and the parts of Windows that open files
+everywhere (search, Defender, backup, Explorer). Not the whole of `C:\Windows`: a Windows tool that malware
+took over is still caught.
+
+**Bait wallets.** The service also leaves two or three fake wallet files for programs that no longer exist
+or that almost nobody uses (Armory, Bytecoin, Jaxx), only where no such folder existed. They contain random
+bytes. No honest program has a reason to open them, so one that does is going through the PC looking for
+wallets. If you install one of those programs for real, the bait is taken away.
+
+Removing Pawlice removes the marks and the bait files and puts the audit setting back. A folder that already
+carried audit marks of its own (a company PC) is left untouched. Limits: the watch needs the Security log
+option; a program is noticed when it opens a file, so the first file is already read when the pause comes
+(the upload has usually not happened yet); a stealer that takes the data out of the browser's memory instead
+of its files is the business of the browser rules.
 
 ### Programs, scripts and browsers
 
@@ -103,6 +152,19 @@ Two rules use the name look-ups (event 22):
   site, a quick tunnel, a crypto-network gateway, or the programming address of a service such as Slack,
   Notion or Google Sheets.
 
+- **Windows' build tools as a launcher** (`LOL-MSBUILD` 78, pauses): MSBuild, RegAsm, InstallUtil and their
+  like started on a file in AppData, Temp, ProgramData, Public or Downloads, or on a file that is not a project
+  (`.cmd`, `.txt`...), unless a development tool started it. A renamed copy is recognised by the name written
+  inside the file (`RENAMED-TOOL`). `LOL-FORFILES` (66) is the same idea for the `forfiles` tool.
+- **Downloaded, then run** (`PS-DL-RUN` 56 to 86): one command fetches a program and starts it. Calm when
+  nothing else is odd; higher when the address is a bare number or a free storage site, or when the program is
+  started hidden or as administrator. Well-known publishers' addresses are left out.
+- **A browser steered as a debugger** (`BROWSER-DEBUGGED` 90, pauses the starter): the service checks, during
+  the first seconds, whether a browser that was started from an unusual folder has a debugger attached.
+- **A hidden program folder** (`HIDE-PROGRAM` 46): `attrib +h` on a program folder.
+- **Impostors inside `C:\Windows`** (`MASQ-SYS` 85): a program with the name of a Windows component is only
+  genuine in System32 and a few other folders. `C:\Windows\Temp` or `SystemTemp` are as wrong as Downloads.
+
 ### Registry, folders and tasks (state watches)
 
 Every few seconds the service compares a list of places with what it remembered: the Run and RunOnce keys,
@@ -140,6 +202,8 @@ All of it optional (Customize) and undone at uninstall:
 - recording of program starts with their command line (audit policy "Process Creation" and
   `ProcessCreationIncludeCmdLine_Enabled`);
 - PowerShell script block logging (`EnableScriptBlockLogging`);
+- recording of who opens saved passwords and wallets (audit policy "File System", successes), plus the audit
+  marks and bait files the service adds afterwards;
 - Sysmon, if you ask for it. A Sysmon that was already there is not removed, and keeps the configuration
   setup gave it.
 
@@ -162,8 +226,11 @@ you say Yes or No, with no time limit. See [how-it-works.md](how-it-works.md#pau
 
 - The exe is not code-signed yet: SmartScreen warns on first run and Windows Defender may remove it. See
   "If Windows Defender removes it" in the main README.
-- Without Sysmon, reading of browser password files or of the Windows password keeper's memory by a *program*
-  is not seen; only commands that do it are.
+- Without Sysmon, reading of the Windows password keeper's memory by a *program* is not seen; only commands
+  that do it are. Reading of browser password files is seen through Windows' own file auditing (no Sysmon
+  needed), when that option is on.
+- The file watch, the Sysmon rules on libraries and on opened browsers, and the debugger check are new in this
+  version and were tested with made-up events only, not against live malware.
 - A command typed twice in a row in the Run box is reported once (Windows only reorders its history).
 - A script (Python, Node.js...) that starts no other program and only reads files or talks to the internet
   leaves nothing for the script rules to see.
@@ -210,10 +277,11 @@ Generated with `pawlice docs list windows md`. Details of one: `pawlice docs <ID
 | `BROWSER-COPY` | rule | 64 | T1185 | Your browser was started on a copy of your profile, under remote control |
 | `BROWSER-CREDS` | rule | 82 | T1555.003 | Something is reading the passwords saved in your browser |
 | `BROWSER-DEBUG` | rule | 62 | T1185 | Your browser was started with a remote control switched on |
+| `BROWSER-DEBUGGED` | rule | 90 | T1185 | A program started your browser and is steering it from the inside |
 | `BROWSER-GHOST` | rule | 80 | T1185 | A program started your browser where you cannot see it |
 | `BROWSER-HIDDEN` | rule | 78 | T1185 | Your browser was started invisibly, under remote control |
-| `BROWSER-STRANGER` | rule | 84 | T1036.005 | An unsigned program is running from inside your browser's own folder |
 | `BROWSER-LOCK-OFF` | watch | 85 | T1562.001 | The lock on your browser's saved logins was switched off |
+| `BROWSER-STRANGER` | rule | 84 | T1036.005 | An unsigned program is running from inside your browser's own folder |
 | `CF-LURE` | rule | 95 | T1204.004 | This is the fake "I'm not a robot" trick! |
 | `CF-RUN` | rule | 72 | T1204.004 | A risky command was run from the Run box |
 | `CLIP-CMD` | rule | 64 | T1204.004 | Careful with what you just copied |
@@ -240,6 +308,7 @@ Generated with `pawlice docs list windows md`. Details of one: `pawlice docs <ID
 | `FW-OFF` | rule | 80 | T1562.004 | The Windows firewall was switched off |
 | `FW-REG` | watch | 80 | T1562.004 | The Windows firewall was switched off |
 | `HACKTOOL` | rule | 95 | T1588.002 | A known hacking tool was used on this PC |
+| `HIDE-PROGRAM` | rule | 46 | T1564.001 | A program folder was made invisible |
 | `HIST-CLEAR` | rule | 55 | T1070.003 | The command history was erased |
 | `HOSTS` | watch | 55 | T1565.001 | Your PC's address book for websites was edited |
 | `IFEO` | watch | 80 | T1546.012 | A program was rigged to launch something else |
@@ -259,6 +328,8 @@ Generated with `pawlice docs list windows md`. Details of one: `pawlice docs <ID
 | `LOL-BITS` | rule | 65 | T1197 | A background download was started by hand (BITS) |
 | `LOL-CERTUTIL` | rule | 78 | T1105 | A Windows tool was used to download or unpack a hidden file (certutil) |
 | `LOL-DEVTOOLS` | rule | 58 | T1218 | A developer tool was used to run something unusual |
+| `LOL-FORFILES` | rule | 66 | T1202 | A program was launched in a roundabout way (forfiles) |
+| `LOL-MSBUILD` | rule | 78 | T1127.001 | A Windows build tool was used to run hidden code |
 | `LOL-MSHTA` | rule | 85 | T1218.005 | A Windows tool ran code from the internet (mshta) |
 | `LOL-MSIEXEC` | rule | 78 | T1218.007 | A program was installed straight from the internet |
 | `LOL-REGSVR32` | rule | 85 | T1218.010 | A Windows tool ran code from the internet (regsvr32) |
@@ -281,6 +352,7 @@ Generated with `pawlice docs list windows md`. Details of one: `pawlice docs <ID
 | `PROXY` | watch | 50 | T1090 | Your internet traffic was redirected through a proxy |
 | `PS-AMSI` | rule | 90 | T1562.001 | Something tried to blind your antivirus |
 | `PS-CRADLE` | rule | 80 | T1059.001 | A command downloaded code from the internet and ran it right away |
+| `PS-DL-RUN` | rule | 56 | T1105 | A script downloaded a program and started it right away |
 | `PS-DOWNGRADE` | rule | 60 | T1562.010 | An old, unmonitored version of PowerShell was requested |
 | `PS-ENC` | rule | 55 | T1027.010 | A scrambled PowerShell command just ran |
 | `PS-HIDDEN-WEB` | rule | 70 | T1564.003 | A hidden PowerShell window is talking to the internet |
@@ -313,7 +385,10 @@ Generated with `pawlice docs list windows md`. Details of one: `pawlice docs <ID
 | `STICKY-SWAP` | rule | 92 | T1546.008 | A backdoor was planted on the login screen |
 | `SVC-NEW` | rule | 45 | T1543.003 | A new background service was installed |
 | `SVC-OFF` | watch | 85 | T1562.001 | A Windows protection service was disabled |
+| `SYS-BROWSER-WRITE` | rule | 62 | T1055 | A program opened your browser's memory with the right to change it |
+| `SYS-DLL-IMPOSTOR` | rule | 66 | T1574.001 | A program loaded a library that poses as a part of Windows |
 | `SYS-DNS-DROP` | rule | 68 | T1102 | An unusual program contacted an online service attackers hide behind |
+| `SYS-DNS-IPCHECK` | rule | 42 | T1016 | An unusual program asked the internet where this PC is |
 | `SYS-DNS-LOL` | rule | 60 | T1071 | A command-line tool contacted a site attackers like |
 | `SYS-DNS-MINER` | rule | 78 | T1496 | Your PC contacted a crypto-mining service |
 | `SYS-DOUBLEEXT` | rule | 65 | T1036.007 | A program disguised as a document appeared |
@@ -321,13 +396,16 @@ Generated with `pawlice docs list windows md`. Details of one: `pawlice docs <ID
 | `SYS-DUMPFILE` | rule | 92 | T1003 | A copy of Windows' password store was written to disk |
 | `SYS-LOLNET` | rule | 65 | T1218 | A Windows tool that shouldn't use the internet just did |
 | `SYS-LSASS-READ` | rule | 90 | T1003.001 | A program is reading Windows' password memory |
+| `SYS-LSASS-TOUCH` | rule | 58 | T1134.001 | An unusual program reached into Windows' password keeper |
 | `SYS-PIPE` | rule | 90 | T1570 | The fingerprint of a known attack tool was seen |
 | `SYS-RANSOMNOTE` | rule | 90 | T1486 | A ransom note may have been dropped on your PC |
 | `SYS-STOPPED` | rule | 70 | T1562.001 | The Sysmon watchdog was stopped |
 | `SYS-TAMPER` | rule | 78 | T1055.012 | A program was swapped for another one while starting |
 | `SYS-THREAD` | rule | 72 | T1055 | A program injected code into another program |
 | `SYS-THREAD-BROWSER` | rule | 86 | T1055 | A program pushed its own code into your browser |
+| `SYS-THREAD-DESKTOP` | rule | 86 | T1055 | A program pushed its own code into the Windows desktop |
 | `SYS-THREAD-LSASS` | rule | 95 | T1055 | A program injected code into Windows' password keeper |
+| `SYS-THREAD-SCRIPT` | rule | 84 | T1055 | A script tool pushed code into another program |
 | `SYS-WMI` | rule | 85 | T1546.003 | A hidden trigger was planted in Windows (WMI) |
 | `TASK` | watch | 30 | T1053.005 | A new scheduled task was created |
 | `TASK-SUS` | rule | 72 | T1053.005 | A suspicious scheduled task was created |
@@ -338,6 +416,9 @@ Generated with `pawlice docs list windows md`. Details of one: `pawlice docs <ID
 | `USER-LOAD` | watch | 75 | T1547.001 | A program was hidden in an old start-up setting |
 | `WDIGEST` | watch | 90 | T1003.001 | Windows was told to keep your password in plain text |
 | `WIFI-PW` | rule | 62 | T1552.001 | Your saved Wi-Fi passwords were displayed |
+| `WIN-ACC-BROWSER` | rule | 86 | T1555.003 | A program just opened the passwords saved in your web browser |
+| `WIN-ACC-DECOY` | rule | 92 | T1005 | A program opened a bait wallet that I had left for thieves |
+| `WIN-ACC-WALLET` | rule | 88 | T1005 | A program just opened your crypto wallet |
 | `WINLOGON` | watch | 85 | T1547.004 | The Windows login sequence was modified |
 | `WMI-PERSIST` | rule | 78 | T1546.003 | A hidden trigger was planted in Windows (WMI) |
 | `WMI-SUB` | rule | 80 | T1546.003 | A hidden trigger was planted in Windows (WMI) |

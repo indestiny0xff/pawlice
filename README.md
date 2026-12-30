@@ -131,22 +131,28 @@ Choose it on the *Customize* page (Windows) or with `--beginner`, `--intermediat
 (Linux, macOS). Change it later with `pawlice mode expert`. An installation made before levels existed stays
 on expert.
 
-## How it does against real password stealers
+## How it does against real infostealers
 
-A paper benchmark: the behaviour described in 25 public reports on recent password stealers was replayed
+Infostealers are programs that steal what is saved on a PC: passwords, login cookies, crypto wallets.
+A paper benchmark: the behaviour described in 25 public reports on recent infostealers was replayed
 through the rule engine. No malware was run, so read it as an indication, not a guarantee.
 
 | Outcome | Reports | Which |
 |---|---|---|
-| **Frozen** until you answer | 9 | Vidar 2.0, EKZ, AuraStealer, VodkaStealer, STX RAT, Katz, Evelyn, Banshee (macOS), AMOS (macOS) |
-| **Cat shows**, nothing frozen | 6 | Warden, REVSTEALER, Amatera, Gremlin, W1K, RedLine |
-| **Essentially unseen** | 6 | CASTLESTEALER, LTX, Raccoon v2, WA Extractor, Lumma, Stealc |
+| **Frozen** until you answer | 19 | Vidar 2.0, EKZ, AuraStealer, VodkaStealer, STX RAT, Katz, Evelyn, Warden, REVSTEALER, Amatera, Gremlin, W1K, RedLine, LTX, Raccoon v2, Stealc, WA Extractor, Banshee (macOS), AMOS (macOS) |
+| **Cat shows**, nothing frozen | 2 | CASTLESTEALER, Lumma |
+| **Essentially unseen** | 0 | |
 | Could not be judged | 4 | Snake, RisePro, Rhadamanthys, AppleProcessHub |
 
-What he catches well: fake CAPTCHA commands, script chains, and a stealer going through the browser (remote
-control, a hidden browser, code pushed into it, a copy of itself in the browser's folder). What he misses
-today: a stealer that simply reads the browser's files on Windows, and a program you ran yourself that does
-everything inside itself. Details, method and limits: [docs/benchmark.md](docs/benchmark.md).
+Version 1.0.0 froze 9 of them and did not see 6. The ten that moved rely on rules written afterwards to close
+those gaps: on Windows he now notes **which program opens your saved passwords, cookies and crypto wallets**
+(and leaves a few bait wallets for thieves), adds up **several small warnings from the same program**, and
+watches for code pushed into the desktop, Windows' build tools used as launchers, and libraries posing as
+parts of Windows. Those rules were tested with made-up events and checked for false alarms on an ordinary PC;
+they have not met live malware yet.
+
+Still weak: a stealer that takes everything from the memory of the browser that is already running, and a
+validly signed program installed in Program Files. Details, method and limits: [docs/benchmark.md](docs/benchmark.md).
 
 ## Understand a rule, write your own
 

@@ -184,7 +184,7 @@ func TestDetections(t *testing.T) {
 		{"crypto network lookup from temp", &Event{Kind: KindWinEvent, Channel: "sysmon", ID: 22, Fields: map[string]string{"image": `C:\Users\bob\AppData\Local\Temp\x\setup.exe`, "queryname": "mainnet.infura.io"}}, "SYS-DNS-DROP", 2},
 		{"paste site lookup from temp", &Event{Kind: KindWinEvent, Channel: "sysmon", ID: 22, Fields: map[string]string{"image": `C:\Users\bob\AppData\Local\Temp\x\setup.exe`, "queryname": "pastebin.com"}}, "SYS-DNS-DROP", 2},
 		{"notes service lookup from temp", &Event{Kind: KindWinEvent, Channel: "sysmon", ID: 22, Fields: map[string]string{"image": `C:\Users\bob\AppData\Local\Temp\x\setup.exe`, "queryname": "api.notion.com"}}, "SYS-DNS-DROP", 2},
-		{"ip lookup from downloads", &Event{Kind: KindWinEvent, Channel: "sysmon", ID: 22, Fields: map[string]string{"image": `C:\Users\bob\Downloads\tool.exe`, "queryname": "api.ipify.org"}}, "SYS-DNS-DROP", 2},
+		{"ip lookup from downloads", &Event{Kind: KindWinEvent, Channel: "sysmon", ID: 22, Fields: map[string]string{"image": `C:\Users\bob\Downloads\tool.exe`, "queryname": "api.ipify.org"}}, "SYS-DNS-IPCHECK", 1},
 		{"sheets lookup from public", &Event{Kind: KindWinEvent, Channel: "sysmon", ID: 22, Fields: map[string]string{"image": `C:\Users\Public\svc.exe`, "queryname": "sheets.googleapis.com"}}, "SYS-DNS-DROP", 2},
 		{"notion app", &Event{Kind: KindWinEvent, Channel: "sysmon", ID: 22, Fields: map[string]string{"image": `C:\Users\bob\AppData\Local\Programs\Notion\Notion.exe`, "queryname": "api.notion.com"}}, "", 0},
 		{"zoom app", &Event{Kind: KindWinEvent, Channel: "sysmon", ID: 22, Fields: map[string]string{"image": `C:\Users\bob\AppData\Roaming\Zoom\bin\Zoom.exe`, "queryname": "api.zoom.us"}}, "", 0},

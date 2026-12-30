@@ -40,6 +40,15 @@
     <RuleGroup name="" groupRelation="or">
       <ProcessAccess onmatch="include">
         <TargetImage condition="image">lsass.exe</TargetImage>
+        <!-- extra:start -->
+        <!-- a program from a user's folders opening a running browser -->
+        <Rule name="browser opened" groupRelation="and">
+          <TargetImage condition="contains any">\chrome.exe;\msedge.exe;\brave.exe;\firefox.exe;\opera.exe;\vivaldi.exe</TargetImage>
+          <SourceImage condition="contains any">\Users\;\ProgramData\;\Windows\Temp\</SourceImage>
+          <SourceImage condition="excludes any">\Google\Chrome;\Microsoft\Edge;\BraveSoftware\;\Mozilla Firefox\;\Programs\Opera;\Vivaldi\Application\;\Windows Defender\</SourceImage>
+        </Rule>
+        <!-- extra:else
+        extra:end -->
       </ProcessAccess>
     </RuleGroup>
     <!-- 11: suspicious files appearing -->
@@ -101,7 +110,19 @@
       <RegistryEvent onmatch="include"/>
     </RuleGroup>
     <RuleGroup name="" groupRelation="or">
+      <!-- extra:start -->
+      <!-- a library named like a part of Windows, loaded from next to a program in a user's folders -->
+      <ImageLoad onmatch="include">
+        <Rule name="impostor library" groupRelation="and">
+          <Image condition="contains any">\Users\;\ProgramData\;\Windows\Temp\</Image>
+          <ImageLoaded condition="contains any">\version.dll;\clbcatq.dll;\winmm.dll;\msimg32.dll;\cryptbase.dll;\cryptsp.dll;\profapi.dll;\userenv.dll;\wtsapi32.dll;\dwmapi.dll;\uxtheme.dll;\propsys.dll;\winhttp.dll;\wininet.dll;\wldp.dll;\sspicli.dll;\netapi32.dll;\iphlpapi.dll;\secur32.dll;\mpr.dll;\oleacc.dll;\textshaping.dll;\edputil.dll;\windowscodecs.dll;\apphelp.dll;\bcrypt.dll;\ncrypt.dll;\duser.dll;\dui70.dll;\xmllite.dll;\wer.dll;\dxgi.dll;\d3d11.dll;\mscoree.dll;\winsta.dll;\wlanapi.dll;\netutils.dll;\samcli.dll;\srvcli.dll;\wkscli.dll;\dnsapi.dll;\credui.dll;\dbgcore.dll;\faultrep.dll;\powrprof.dll;\umpdc.dll;\devobj.dll;\cfgmgr32.dll;\setupapi.dll;\hid.dll;\mswsock.dll;\dpapi.dll;\webio.dll;\schannel.dll;\rsaenh.dll</ImageLoaded>
+          <ImageLoaded condition="not begin with">C:\Windows\</ImageLoaded>
+          <Signature condition="is not">Microsoft Windows</Signature>
+        </Rule>
+      </ImageLoad>
+      <!-- extra:else
       <ImageLoad onmatch="include"/>
+      extra:end -->
     </RuleGroup>
     <RuleGroup name="" groupRelation="or">
       <FileCreateTime onmatch="include"/>

@@ -20,7 +20,7 @@ const (
 	Name        = "Pawlice"
 	CatName     = "Officer Whiskers"
 	ServiceName = "Pawlice"
-	Version     = "1.0.0"
+	Version     = "1.0.1"
 )
 
 func env(name, def string) string {
@@ -99,6 +99,10 @@ type Config struct {
 	ProcAudit     bool `json:"procAudit"`   // "a program started" + its command line
 	ScriptBlock   bool `json:"scriptBlock"` // PowerShell script recording
 	InstallSysmon bool `json:"installSysmon"`
+	// Windows: ask Windows to note which program opens saved passwords,
+	// cookies and wallets (file auditing on those folders only), and keep a
+	// few bait wallets.
+	FileAudit bool `json:"fileAudit"`
 	// When Sysmon is already on the PC: give it Pawlice's settings, so that
 	// every Sysmon rule has the records it needs. Its former settings are replaced.
 	SysmonUpdate bool `json:"sysmonUpdate"`
@@ -109,6 +113,7 @@ type Config struct {
 		CmdLine     bool `json:"cmdLine"`
 		ScriptBlock bool `json:"scriptBlock"`
 		Sysmon      bool `json:"sysmon"`
+		FileAudit   bool `json:"fileAudit"` // the "File System" audit setting was switched on
 		// Sysmon was already there and was given Pawlice's settings
 		SysmonConfig bool `json:"sysmonConfig"`
 	} `json:"did"`
@@ -117,7 +122,7 @@ type Config struct {
 // DefaultConfig is the one-click install: everything on.
 func DefaultConfig() Config {
 	return Config{RunBox: true, Startup: true, Settings: true, SecurityLog: true, PowerShell: true, Defender: true,
-		Sysmon: true, Clipboard: true, Downloads: true, ProcAudit: true, ScriptBlock: true, InstallSysmon: true, SysmonUpdate: true,
+		Sysmon: true, Clipboard: true, Downloads: true, ProcAudit: true, ScriptBlock: true, InstallSysmon: true, SysmonUpdate: true, FileAudit: true,
 		Commands: true, Secrets: true, Ransom: true, Pause: true, MemScan: true, Mode: rules.ModeBeginner}
 }
 

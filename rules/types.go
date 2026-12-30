@@ -57,6 +57,7 @@ type Alert struct {
 	Fix      *Fix      `json:"fix,omitempty"`
 	Allow    *Allow    `json:"allow,omitempty"`  // the exception the cat can offer ("Always allow")
 	Paused   bool      `json:"paused,omitempty"` // the program was put on pause until the user answers
+	Combo    int       `json:"combo,omitempty"`  // how many different warning signs this program raised within a few minutes
 }
 
 // Techniques for which an angry alert (70+) is already enough to pause:
@@ -81,6 +82,9 @@ var pauseRules70 = map[string]bool{"MEM-THREAD": true, "MEM-PROGRAM": true, "NIX
 	"AV-OFF": true, "FW-OFF": true, "LOG-CLEAR": true, "UAC-BYPASS": true,
 	// code pushed into the browser, or a stranger posing as a part of it
 	"SYS-THREAD-BROWSER": true, "BROWSER-STRANGER": true,
+	// a wallet opened by a stranger; code pushed into the desktop or out of a script tool; a build tool run on hidden code
+	"WIN-ACC-WALLET": true, "WIN-ACC-DECOY": true, "SYS-THREAD-DESKTOP": true, "SYS-THREAD-SCRIPT": true,
+	"SYS-BROWSER-WRITE": true, "LOL-MSBUILD": true, "SYS-DLL-IMPOSTOR": true,
 }
 
 // ShouldPause reports whether an alert is serious enough for the program
@@ -105,6 +109,9 @@ func ShouldPause(a *Alert) bool {
 		return true
 	}
 	if a.Score >= 70 {
+		if a.Combo >= 2 { // several different warning signs from one program
+			return true
+		}
 		if pauseRules70[a.RuleID] {
 			return true
 		}

@@ -454,8 +454,12 @@ var TextRules = []Rule{
 		Title:   "An impostor is using the name of a Windows system program",
 		Explain: "A program with the same name as a core Windows component started from a folder where the real one never lives. Malware picks those names to blend in.",
 		Advice:  advPw, Evidence: "{image}",
-	}.field("image", `\\(svchost|lsass|csrss|smss|winlogon|services|spoolsv|taskhostw|dllhost|runtimebroker|wininit|lsm|explorer|conhost|dwm|sihost|fontdrvhost)\.exe$`).
-		fieldUnless("image", `^[a-z]:\\windows\\|\\\$windows\.~bt\\|^\\device\\harddiskvolume\d+\\windows\\`),
+	}.field("image", `\\(svchost|lsass|csrss|smss|winlogon|services|spoolsv|taskhostw|dllhost|runtimebroker|wininit|lsm|explorer|conhost|dwm|sihost|fontdrvhost|`+
+		`wuauclt|ctfmon|wermgr|searchindexer|userinit|audiodg|wudfhost|sppsvc|securityhealthservice|msdtc|taskmgr)\.exe$`).
+		// the real ones live in these few places only; the rest of C:\Windows
+		// (Temp, SystemTemp, Tasks, Fonts...) is as wrong as any other folder
+		fieldUnless("image", `^([a-z]:|\\device\\harddiskvolume\d+)\\windows\\(system32|syswow64|sysnative|winsxs|servicing|systemapps|immersivecontrolpanel|softwaredistribution)\\|`+
+			`^([a-z]:|\\device\\harddiskvolume\d+)\\windows\\explorer\.exe$|\\\$windows\.~bt\\|^[a-z]:\\program files( \(x86\))?\\windows defender\\`),
 
 	Rule{ID: "OFFICE-CHILD", Score: 90, Mitre: "T1566.001", Kinds: []string{KindProc},
 		Title:   "A document just launched a command",
@@ -484,6 +488,8 @@ var renamable = map[string]string{
 	"rundll32.exe": "rundll32.exe", "regsvr32.exe": "regsvr32.exe", "certutil.exe": "certutil.exe",
 	"wscript.exe": "wscript.exe", "cscript.exe": "cscript.exe", "bitsadmin.exe": "bitsadmin.exe",
 	"msiexec.exe": "msiexec.exe", "wmic.exe": "wmic.exe", "schtasks.exe": "schtasks.exe", "reg.exe": "reg.exe",
+	"msbuild.exe": "msbuild.exe", "regasm.exe": "regasm.exe", "regsvcs.exe": "regsvcs.exe", "installutil.exe": "installutil.exe",
+	"forfiles.exe": "forfiles.exe", "conhost.exe": "conhost.exe", "curl.exe": "curl.exe",
 }
 
 func renamedTool(e *Event) bool {

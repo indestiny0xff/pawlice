@@ -244,7 +244,7 @@ var EventRules = []Rule{
 		"A command-line tool contacted a site attackers like",
 		"A Windows scripting tool looked up a site that is often used to host malware or receive stolen data (paste sites, chat webhooks, free dynamic domains).",
 		advDev).
-		field("image", `\\(powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin)\.exe$`).
+		field("image", `\\(powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|certutil|bitsadmin|conhost|forfiles|`+buildTools+`)\.exe$`).
 		field("queryname", `pastebin\.com|paste\.ee|rentry\.co|raw\.githubusercontent\.com|gist\.githubusercontent\.com|discord(app)?\.com|api\.telegram\.org|transfer\.sh|ngrok|trycloudflare\.com|duckdns\.org|no-ip\.|ddns\.net|hopto\.org|portmap\.io|serveo\.net|webhook\.site|pages\.dev|workers\.dev|\.(top|xyz|icu|tk|shop|cfd|sbs)$|`+dropStrong).
 		show("{image} looked up {queryname}").fix("kill-proc"),
 
@@ -294,7 +294,7 @@ var EventRules = []Rule{
 }
 
 // All is every rule, text rules first.
-var All = append(append(append(append([]Rule{}, TextRules...), EventRules...), MemRules...), BrowserGuardRules...)
+var All = append(append(append(append(append([]Rule{}, TextRules...), EventRules...), MemRules...), BrowserGuardRules...), StealerRules...)
 
 // Online services that malware uses to receive orders or send out what it
 // stole ("living off trusted sites"); the list follows the lolC2 project
@@ -303,9 +303,9 @@ var All = append(append(append(append([]Rule{}, TextRules...), EventRules...), M
 // storage, Google's general API host, AI services) are left out on purpose.
 const (
 	// seldom contacted by anything but the service's own app
-	dropStrong = `(^|\.)(api\.telegram\.org|t\.me|telegra\.ph|discord(app)?\.com|webhook\.site|pastebin\.com|cfargotunnel\.com|trycloudflare\.com|infura\.io|alchemy\.com|publicnode\.com|rpc\.ankr\.com|binance\.org|polygon-rpc\.com|rpc-mainnet\.matic\.network|cloudflare-eth\.com|etherscan\.io|bscscan\.com|api\.blockcypher\.com|quiknode\.pro|llamarpc\.com|1rpc\.io|drpc\.org|blastapi\.io|chainstack\.com|p2pify\.com|tenderly\.co|getblock\.io|moralis\.io|moralis-nodes\.com|nodereal\.io|mainnet-beta\.solana\.com|helius-rpc\.com|trongrid\.io|tronscanapi\.com|toncenter\.com|tonapi\.io|blockchain\.info|mempool\.space|blockstream\.info|blockchair\.com|pythonanywhere\.com|translate\.goog)$`
+	dropStrong = `(^|\.)(gofile\.io|catbox\.moe|file\.io|0x0\.st|transfer\.sh|pixeldrain\.com|temp\.sh|anonfiles\.com|api\.telegram\.org|t\.me|telegra\.ph|discord(app)?\.com|webhook\.site|pastebin\.com|cfargotunnel\.com|trycloudflare\.com|infura\.io|alchemy\.com|publicnode\.com|rpc\.ankr\.com|binance\.org|polygon-rpc\.com|rpc-mainnet\.matic\.network|cloudflare-eth\.com|etherscan\.io|bscscan\.com|api\.blockcypher\.com|quiknode\.pro|llamarpc\.com|1rpc\.io|drpc\.org|blastapi\.io|chainstack\.com|p2pify\.com|tenderly\.co|getblock\.io|moralis\.io|moralis-nodes\.com|nodereal\.io|mainnet-beta\.solana\.com|helius-rpc\.com|trongrid\.io|tronscanapi\.com|toncenter\.com|tonapi\.io|blockchain\.info|mempool\.space|blockstream\.info|blockchair\.com|pythonanywhere\.com|translate\.goog)$`
 	// used by honest small tools too: a lower score
-	dropWeak = `(^|\.)(api\.notion\.com|slack\.com|api\.trello\.com|app\.asana\.com|dropboxapi\.com|api\.(x|twitter)\.com|upload\.twitter\.com|oauth\.reddit\.com|lichess\.org|api\.zoom\.us|zulipchat\.com|matrix\.org|strava\.com|api\.spotify\.com|api(-v2)?\.soundcloud\.com|virustotal\.com|(sheets|slides|gmail)\.googleapis\.com|firebaseio\.com|msappproxy\.net|workers\.dev|pages\.dev|api\.onedrive\.com|webexapis\.com|whatsapp\.net|atlassian\.net|graph\.instagram\.com|api\.instagram\.com|ipify\.org|ip-api\.com|ifconfig\.me)$|(^|\.)xray\.[a-z0-9-]+\.amazonaws\.com$`
+	dropWeak = `(^|\.)(api\.notion\.com|slack\.com|api\.trello\.com|app\.asana\.com|dropboxapi\.com|api\.(x|twitter)\.com|upload\.twitter\.com|oauth\.reddit\.com|lichess\.org|api\.zoom\.us|zulipchat\.com|matrix\.org|strava\.com|api\.spotify\.com|api(-v2)?\.soundcloud\.com|virustotal\.com|(sheets|slides|gmail)\.googleapis\.com|firebaseio\.com|msappproxy\.net|workers\.dev|pages\.dev|api\.onedrive\.com|webexapis\.com|whatsapp\.net|atlassian\.net|graph\.instagram\.com|api\.instagram\.com)$|(^|\.)xray\.[a-z0-9-]+\.amazonaws\.com$`
 	// the services' own apps, browsers, and where per-user apps and developer tools live
 	dropOKImage = `\\appdata\\local\\(programs|microsoft\\windowsapps)\\|\\(discord\w*|telegram[ \w]*|betterdiscord|vencord|webcord|ferdium|franz|rambox|google|microsoft|bravesoftware|mozilla firefox|vivaldi|opera[ \w]*|slack|zoom|spotify|dropbox|notion|whatsapp|signal|element-desktop|exodus|atomic|ledger live|trezor suite|metamask|obsidian|zen browser|arc|steam|jetbrains|github desktop|githubdesktop|\.vscode|\.cursor|pip|npm|pnpm|yarn|node_modules|scoop|nvm)\\|\\(chrome|msedge|firefox|brave|opera|vivaldi|code|cursor|python\w*|node|bun|deno|update|squirrel)\.exe$`
 )

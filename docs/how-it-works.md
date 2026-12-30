@@ -74,6 +74,16 @@ command, you paste it, it runs) is how the fake "I'm not a robot" trick works. O
 shown 15 points higher; on Linux and macOS only the line is added, because the system does not say which
 program the text was copied from. The notebook keeps the score the service gave.
 
+### Signals that add up
+
+Some things mean little alone: a program in Downloads asking for the PC's public address, a new start-up
+entry, a look-up of a chat service. Each gives a calm note. But when **the same program** raises two
+*different* warnings within five minutes, Pawlice treats the second one as serious: its score is raised to at
+least 82 (92 for a third), the bubble names what the program did a moment earlier, and the program is paused.
+Only warnings of 40 or more that point at a program count, the same warning twice counts once, and two
+different programs are never added together. This is what catches a stealer that does several small, ordinary
+looking things instead of one loud one.
+
 ## From "Yes" to remedy
 
 The cat never stops or changes anything on his own (the only thing he does before your answer is freeze the program behind a very serious alert: see "Pause until you answer" below). When an alert carries a remedy, he asks one short question.

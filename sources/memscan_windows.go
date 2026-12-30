@@ -253,6 +253,22 @@ func (m *MemScanner) Wanted(image string) bool {
 	return !rules.MemSystemPlace(image) && !m.isSigned(image)
 }
 
+// Debugged reports whether another program is attached to this one as a
+// debugger (and so can stop it and read everything it holds).
+func Debugged(pid uint32) bool {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_INFORMATION, false, pid)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(h)
+	var port uintptr
+	const processDebugPort = 7
+	if err := windows.NtQueryInformationProcess(h, processDebugPort, unsafe.Pointer(&port), uint32(unsafe.Sizeof(port)), nil); err != nil {
+		return false
+	}
+	return port != 0
+}
+
 // Note is told about every program start and schedules the looks.
 func (m *MemScanner) Note(ev *rules.Event) {
 	if ev == nil || ev.Kind != rules.KindProc {
@@ -301,6 +317,26 @@ func (m *MemScanner) Note(ev *rules.Event) {
 	// a browser started by a program from an unusual folder: looked at even
 	// though the browser itself is signed and properly installed
 	odd := rules.BrowserFromOddStarter(image, ev.F("parent"))
+	if odd {
+		// is the program that started it steering it as a debugger? Looked at
+		// right away: the key is taken within the first seconds.
+		go func() {
+			for _, d := range []time.Duration{300 * time.Millisecond, 1200 * time.Millisecond, 3 * time.Second, 6 * time.Second} {
+				select {
+				case <-m.stop:
+					return
+				case <-time.After(d):
+				}
+				if Debugged(pid) {
+					m.emit(&rules.Event{Kind: rules.KindMemory, Source: "Memory check", Channel: "mem", Time: time.Now(),
+						Text: image + " is being debugged by " + ev.F("parent"),
+						Fields: map[string]string{"image": image, "processid": strconv.Itoa(int(pid)), "pid": strconv.Itoa(int(pid)),
+							"finding": "debugged", "detail": "a debugger is attached", "parent": ev.F("parent"), "parentpid": ev.F("parentpid")}})
+					return
+				}
+			}
+		}()
+	}
 	go func() {
 		defer func() { m.mu.Lock(); m.waiting--; m.mu.Unlock() }()
 		if !odd && !m.Wanted(image) {

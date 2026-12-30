@@ -17,7 +17,7 @@ import (
 
 func cfgBits(c *core.Config) []*bool {
 	return []*bool{&c.RunBox, &c.Startup, &c.Settings, &c.SecurityLog, &c.PowerShell, &c.Defender, &c.Sysmon,
-		&c.Clipboard, &c.Downloads, &c.ProcAudit, &c.ScriptBlock, &c.InstallSysmon, &c.SysmonUpdate, &c.Pause, &c.MemScan}
+		&c.Clipboard, &c.Downloads, &c.ProcAudit, &c.ScriptBlock, &c.InstallSysmon, &c.SysmonUpdate, &c.Pause, &c.MemScan, &c.FileAudit}
 }
 
 func encodeCfg(c core.Config) string {
@@ -252,6 +252,7 @@ func (s *setupUI) custom(c *Canvas, w *Win) {
 	y += 22
 	row(col2, "Note every program that starts", "Built into Windows, just switched off", &s.cfg.ProcAudit, true)
 	row(col2, "Note PowerShell scripts", "Built into Windows, just switched off", &s.cfg.ScriptBlock, true)
+	row(col2, "Note who opens saved passwords", "Browser passwords, cookies, crypto wallets", &s.cfg.FileAudit, true)
 	if s.sysmon {
 		row(col2, "Give Sysmon my settings", "It is already installed; mine replace its own", &s.cfg.SysmonUpdate, true)
 	} else {
